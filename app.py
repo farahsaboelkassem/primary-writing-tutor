@@ -86,7 +86,7 @@ from next_steps import build_next_steps, render_next_steps
 from spelling_arena import SPELLING_UNIVERSE_CSS, render_spelling_arena
 from landing_page import (
     HOME_UNIVERSE_CSS, NAV_ARENA, NAV_DOJO, NAV_GAMES, NAV_GRAMMAR, NAV_HOME, NAV_LANGUAGE, NAV_OPTIONS,
-    NAV_PROGRESS, NAV_READING, NAV_SPELLING, NAV_VAULT, render_home,
+    NAV_PROGRESS, NAV_READING, NAV_SPELLING, NAV_VAULT, apply_pending_nav, render_home,
 )
 from session_store import (
     autosave_state, drop_invalid_choice, end_session, ensure_session, restore_state, resume_session, saved_note,
@@ -1398,6 +1398,7 @@ with st.sidebar:
     xp_panel = st.empty()  # filled in at the very end of the page, so it always shows the latest XP
 
     st.markdown("---")
+    apply_pending_nav()
     drop_invalid_choice("nav_choice", NAV_OPTIONS)
     nav = st.radio("Choose Your Adventure", NAV_OPTIONS, key="nav_choice")
 

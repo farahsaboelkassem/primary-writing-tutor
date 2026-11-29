@@ -12,6 +12,7 @@ the page still works with sensible starter tasks.
 The section names below are also used by app.py for the sidebar menu, so the two always match.
 """
 import html
+import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -66,6 +67,77 @@ SKILL_TIPS = {
 SKILL_KEYS = {"Wc": "wc_score", "Wv": "wv_score", "Wg": "wg_score", "Ws": "ws_score", "Ww": "ww_score"}
 SKILL_MAX = {"Wc": 5, "Wv": 3, "Wg": 7, "Ws": 7, "Ww": 3}
 
+# ------------------------------------------------------------------
+# The adventure map (map_component/index.html)
+# ------------------------------------------------------------------
+_MAP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "map_component")
+_map_component = None
+if os.path.isdir(_MAP_DIR):
+    try:
+        import streamlit.components.v1 as _components
+
+        _map_component = _components.declare_component("inky_adventure_map", path=_MAP_DIR)
+    except Exception as exc:
+        print(f"[inky] map component unavailable: {exc}")
+
+# Where each place sits on the map (0-1000 wide, 0-740 high) and on a phone (0-600 wide).
+MAP_POS = {
+    NAV_DOJO: (170, 190), NAV_ARENA: (480, 165), NAV_GAMES: (810, 200),
+    NAV_READING: (110, 400), NAV_VAULT: (400, 370), NAV_LANGUAGE: (700, 390),
+    NAV_GRAMMAR: (250, 590), NAV_SPELLING: (560, 590), NAV_PROGRESS: (860, 570),
+}
+MAP_TRAIL = [NAV_DOJO, NAV_ARENA, NAV_GAMES, NAV_LANGUAGE, NAV_PROGRESS, NAV_SPELLING, NAV_GRAMMAR, NAV_READING, NAV_VAULT]
+MAP_TRAIL_PHONE = [NAV_DOJO, NAV_ARENA, NAV_VAULT, NAV_READING, NAV_GRAMMAR, NAV_SPELLING, NAV_LANGUAGE, NAV_GAMES, NAV_PROGRESS]
+MAP_LABEL = {
+    NAV_DOJO: "Writing Dojo", NAV_ARENA: "Marking Arena", NAV_READING: "Reading", NAV_VAULT: "Vocab Vault",
+    NAV_GRAMMAR: "Grammar", NAV_LANGUAGE: "Language Arts", NAV_SPELLING: "Spelling", NAV_GAMES: "Game Arena",
+    NAV_PROGRESS: "Progress",
+}
+MAP_DECO = {
+    NAV_DOJO: ("🌸", "🎋"), NAV_ARENA: ("🔥", "🚩"), NAV_READING: ("🌲", "🍄"), NAV_VAULT: ("💎", "🪙"),
+    NAV_GRAMMAR: ("⛰️", "🌿"), NAV_LANGUAGE: ("🌺", "🎪"), NAV_SPELLING: ("🌻", "🍯"), NAV_GAMES: ("⭐", "🌙"),
+    NAV_PROGRESS: ("🏝️", "⚓"),
+}
+
+
+def apply_pending_nav():
+    """Call BEFORE the sidebar menu is drawn: moves to the place the child tapped on the map."""
+    target = st.session_state.pop("_nav_pending", None)
+    if target in NAV_OPTIONS:
+        st.session_state["nav_choice"] = target
+
+
+def _map_args(items, ctx, name, lower, chips, is_new):
+    open_by = {}
+    done_by = {}
+    for i in items:
+        (done_by if i["done"] else open_by).setdefault(i["nav"], 0)
+        (done_by if i["done"] else open_by)[i["nav"]] += 1
+    next_stop = next((i["nav"] for i in items if not i["done"]), None)
+    all_done = bool(items) and next_stop is None
+    phone_x = {nav: 150 if k % 2 == 0 else 450 for k, nav in enumerate(MAP_TRAIL_PHONE)}
+    phone_y = {nav: 215 + k * 100 for k, nav in enumerate(MAP_TRAIL_PHONE)}
+    locations = []
+    for nav, icon, title, desc in TILES:
+        n_open, n_done = open_by.get(nav, 0), done_by.get(nav, 0)
+        badge = ({"text": f"{n_open} to do", "kind": "todo"} if n_open
+                 else {"text": "✓", "kind": "done"} if n_done else None)
+        x, y = MAP_POS[nav]
+        locations.append({
+            "id": nav, "icon": icon, "label": MAP_LABEL.get(nav, title), "title": title, "blurb": desc,
+            "color": ctx["accent"](nav), "x": x, "y": y, "nx": phone_x[nav], "ny": phone_y[nav],
+            "deco": list(MAP_DECO.get(nav, ("🌴", "🌿"))), "badge": badge, "recommended": nav == next_stop,
+        })
+    inky_at = next_stop or (NAV_GAMES if all_done else NAV_DOJO)
+    says = "Start here!" if next_stop else ("Time to play!" if all_done else "Let's go!")
+    return {
+        "hello": f"Welcome, {name}!" if is_new else f"Welcome back, {name}!",
+        "chips": chips, "hint": "Tap a place to explore!", "lower": lower,
+        "locations": locations, "trail": MAP_TRAIL, "trail_narrow": MAP_TRAIL_PHONE,
+        "inky_at": inky_at, "inky_says": says,
+    }
+
+
 HOME_UNIVERSE_CSS = """
 :root { --accent:#1b8f84; --accent-light:#28a79a; --accent-dark:#136b63; --accent-soft:#e0f6f2; --hero-a:#1b8f84; --hero-b:#6b63d9; }
 .stApp { background: linear-gradient(180deg, #2a5fb0 0%, #4aa8dc 42%, #9ee3cf 78%, #fff1bf 100%) !important; }
@@ -102,7 +174,7 @@ HOME_CSS = """
 .home-bar > div { height:100%; border-radius:999px; background:linear-gradient(90deg,#ffd45c,#ff9a3c); }
 [class*="st-key-hometodo_"], [class*="st-key-hometile_"] { background:#fffdf7; border:2px solid #efe3bd; border-radius:18px;
   padding:.5rem .9rem; margin-bottom:.45rem; box-shadow:0 4px 14px rgba(0,0,0,.1); }
-[class*="st-key-hometodo_"] { border-left:8px solid var(--accent, #1b8f84); }
+[class*="st-key-hometodo_"] { background:#fff6dc; border:2px dashed #d3ae5e; border-left:8px solid #e0a800; border-radius:14px; }
 [class*="st-key-hometile_"] { border-top:7px solid var(--tile, #6b63d9); min-height:100%; }
 .todo-title { font-family:'Fredoka','Baloo 2',sans-serif; font-weight:700; font-size:1.1rem; color:#2b2a4a; }
 .todo-why { color:#5b5a73; font-size:.95rem; line-height:1.35; }
@@ -394,33 +466,8 @@ def build_todo(data, lower):
 # ------------------------------------------------------------------
 # The page
 # ------------------------------------------------------------------
-def render_home(profile, ctx):
-    """ctx: age_band, xp, level_info(xp), accent(nav) and dashboard(student_id)."""
-    name = html.escape(str(profile.get("display_name") or "friend").strip() or "friend")
-    lower = str(ctx.get("age_band", "")).startswith("Lower")
-    data = _load(profile["student_id"], ctx["dashboard"])
-    items = build_todo(data, lower)
-    streak = _streak(data["activities"])
-    is_new = not data["activities"]
-
-    xp = int(ctx.get("xp") or 0)
-    rank, _pct, next_xp = ctx["level_info"](xp)
-    st.markdown(HOME_CSS, unsafe_allow_html=True)
-
-    hello = f"Welcome, {name}!" if is_new else f"Welcome back, {name}!"
-    sub = ("I'm Inky. Let's start your writing adventure!" if is_new
-           else "Here is your plan for today. Pick a task, or explore the map below.")
-    chips = f'<span class="home-chip">✨ {html.escape(str(rank))}</span><span class="home-chip">⭐ {xp} XP</span>'
-    if streak >= 2:
-        chips += f'<span class="home-chip">🔥 {streak}-day streak</span>'
-    st.markdown(
-        f'<div class="home-hero"><div class="home-owl">🦉</div><div><div class="home-hi">{hello}</div>'
-        f'<div class="home-sub">{sub}</div><div class="home-chips">{chips}</div></div></div>',
-        unsafe_allow_html=True,
-    )
-
-    # ---- To-do list
-    st.markdown('<div class="home-h">📝 Your To-Do List</div>', unsafe_allow_html=True)
+def _todo_list(items, profile, name):
+    st.markdown('<div class="home-h">📜 Your To-Do List</div>', unsafe_allow_html=True)
     done_count = sum(1 for i in items if i["done"])
     if items:
         pct = int(round(100 * done_count / len(items)))
@@ -430,7 +477,7 @@ def render_home(profile, ctx):
             unsafe_allow_html=True,
         )
     if items and done_count == len(items):
-        st.success(f"🎉 Brilliant, {name}! You finished your list today. Explore the map below for more.")
+        st.success(f"🎉 Brilliant, {name}! You finished your list today. Sail off and explore the map for more.")
     for n, item in enumerate(items):
         with st.container(key=f"hometodo_{n}"):
             c1, c2, c3 = st.columns([5, 1.7, 0.7], vertical_alignment="center")
@@ -450,24 +497,39 @@ def render_home(profile, ctx):
                 c3.button("✕", key=f"home_todo_rm_{n}", help="Take this off my list", use_container_width=True,
                           on_click=remove_todo, args=(profile["student_id"], item["key"]))
 
-    # ---- Map of every section
-    st.markdown('<div class="home-h">🧭 Where do you want to go?</div>', unsafe_allow_html=True)
-    tile_css = "".join(
-        f".st-key-hometile_{re.sub(r'[^A-Za-z0-9]', '', nav)} {{ border-top-color:{ctx['accent'](nav)} !important; }}"
-        for nav, *_ in TILES
-    )
-    st.markdown(f"<style>{tile_css}</style>", unsafe_allow_html=True)
-    per_row = 3
-    for start in range(0, len(TILES), per_row):
-        cols = st.columns(per_row)
-        for col, (nav, icon, title, desc) in zip(cols, TILES[start:start + per_row]):
-            safe = re.sub(r"[^A-Za-z0-9]", "", nav)
-            with col:
-                with st.container(key=f"hometile_{safe}"):
-                    st.markdown(
-                        f'<div><div class="tile-icon">{icon}</div>'
-                        f'<div class="tile-title">{html.escape(title)}</div>'
-                        f'<div class="tile-desc">{html.escape(desc)}</div></div>',
-                        unsafe_allow_html=True,
-                    )
-                    st.button("Open", key=f"home_tile_btn_{safe}", use_container_width=True, on_click=go_to, args=(nav,))
+
+def _quick_links(ctx):
+    """Plain buttons for every place: for keyboards, screen readers, or if the map can't load."""
+    cols = st.columns(3)
+    for k, (nav, icon, title, desc) in enumerate(TILES):
+        safe = re.sub(r"[^A-Za-z0-9]", "", nav)
+        cols[k % 3].button(f"{icon} {title}", key=f"home_quick_{safe}", use_container_width=True, on_click=go_to, args=(nav,))
+
+
+def render_home(profile, ctx):
+    """ctx: age_band, xp, level_info(xp), accent(nav) and dashboard(student_id)."""
+    name = html.escape(str(profile.get("display_name") or "friend").strip() or "friend")
+    lower = str(ctx.get("age_band", "")).startswith("Lower")
+    data = _load(profile["student_id"], ctx["dashboard"])
+    items = build_todo(data, lower)
+    streak = _streak(data["activities"])
+    is_new = not data["activities"]
+    xp = int(ctx.get("xp") or 0)
+    rank, _pct, _next = ctx["level_info"](xp)
+    st.markdown(HOME_CSS, unsafe_allow_html=True)
+
+    chips = [f"✨ {rank}", f"⭐ {xp} XP"] + ([f"🔥 {streak}-day streak"] if streak >= 2 else [])
+    if _map_component is not None:
+        choice = _map_component(key="home_map", default=None, **_map_args(items, ctx, str(profile.get("display_name") or "friend"), lower, chips, is_new))
+        if isinstance(choice, dict) and choice.get("nav") in NAV_OPTIONS and choice.get("n") != st.session_state.get("_map_seen"):
+            st.session_state["_map_seen"] = choice["n"]
+            st.session_state["_nav_pending"] = choice["nav"]      # applied before the menu is drawn
+            st.rerun()
+        with st.expander("Prefer buttons? Use these instead of the map"):
+            _quick_links(ctx)
+    else:
+        print("[inky] home: the map_component folder is missing, showing buttons instead")
+        st.markdown('<div class="home-h">🧭 Where do you want to go?</div>', unsafe_allow_html=True)
+        _quick_links(ctx)
+
+    _todo_list(items, profile, name)
