@@ -1,9 +1,123 @@
+import html
 import json
+import re
 import streamlit as st
 
 # ============================================================================
-# SPELLING & PHONICS ARENA MODULE (v3 - Synced with v2 IDs & rule_note schema)
+# THEME: "The Honey Hive" atmosphere (same job as the other UNIVERSE_CSS scenes)
 # ============================================================================
+# The shared look (paper panel, Baloo/Nunito type, chunky buttons, cards,
+# metrics, radios, inputs) comes from the app's CUSTOM_CSS. This block only
+# sets the section colours and the background scene.
+_HEX_TILE = (
+    "url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'56\' height=\'100\' "
+    "viewBox=\'0 0 56 100\'%3E%3Cpath d=\'M28 66L0 50L0 16L28 0L56 16L56 50L28 66L28 100\' fill=\'none\' "
+    "stroke=\'rgba(255,220,120,0.16)\' stroke-width=\'2\'%3E%3Cpath d=\'M28 0L28 34L0 50L0 84L28 100L56 84"
+    "L56 50L28 34\' fill=\'none\' stroke=\'rgba(255,220,120,0.16)\' stroke-width=\'2\'%3E%3C/svg%3E\")"
+)
+
+SPELLING_UNIVERSE_CSS = (
+    """
+:root { --accent:#b0500a; --accent-light:#c25f10; --accent-dark:#8a3f05; --accent-soft:#fff3dc; --hero-a:#6b3a00; --hero-b:#e08a12; }
+.stApp { background: linear-gradient(180deg, #2e1a05 0%, #6e3f0a 38%, #d58a14 74%, #ffd466 100%) !important; }
+.stApp::before {
+  background:
+    radial-gradient(circle at 96% 12%, #fff2c2 0 32px, rgba(255,242,194,.30) 33px 60px, rgba(255,242,194,.08) 61px 108px, transparent 111px),
+    radial-gradient(2.5px 2.5px at 18% 72%, #ffe58a 0 60%, transparent 100%),
+    radial-gradient(2.5px 2.5px at 38% 82%, #ffe58a 0 60%, transparent 100%),
+    radial-gradient(2.5px 2.5px at 63% 76%, #ffe58a 0 60%, transparent 100%),
+    radial-gradient(2.5px 2.5px at 80% 86%, #ffe58a 0 60%, transparent 100%),
+    """
+    + _HEX_TILE
+    + """ 0 0 / 56px 100px;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 60%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 60%, transparent 100%);
+}
+.stApp::after {
+  height: 30vh;
+  background:
+    radial-gradient(60% 70% at 15% 108%, #f6b21f 0 98%, transparent 100%),
+    radial-gradient(70% 60% at 60% 110%, #e29a0d 0 98%, transparent 100%),
+    radial-gradient(50% 75% at 100% 108%, #c9800a 0 98%, transparent 100%);
+}
+"""
+)
+
+# Components that belong to this arena only. They reuse the app's colour variables,
+# so they follow the honey palette automatically.
+_ARENA_CSS = """
+<style>
+/* Tabs (the app's global CSS does not style these) */
+[data-baseweb="tab-list"] { gap: .4rem; border-bottom: 2px solid var(--line); }
+button[data-baseweb="tab"] {
+  border-radius: 14px 14px 0 0; padding: .55rem 1rem; background: transparent;
+}
+button[data-baseweb="tab"] p {
+  font-family: 'Baloo 2', cursive !important; font-weight: 700; font-size: 1.05rem !important; color: var(--muted);
+}
+button[data-baseweb="tab"]:hover { background: var(--accent-soft); }
+button[data-baseweb="tab"][aria-selected="true"] { background: var(--accent-soft); }
+button[data-baseweb="tab"][aria-selected="true"] p { color: var(--accent-dark); }
+[data-baseweb="tab-highlight"] { background: var(--accent) !important; height: 4px !important; border-radius: 4px; }
+[data-baseweb="tab-border"] { background: transparent !important; }
+
+/* Spelling answers are typed in the same handwriting face as the writing pad */
+.stTextInput input { font-family: 'Patrick Hand', cursive !important; font-size: 1.3rem !important; letter-spacing: .02em; }
+
+/* Lesson header */
+.sp-title { font-family: 'Baloo 2', cursive; font-weight: 800; font-size: 1.5rem; color: var(--ink); line-height: 1.15; margin: .1rem 0 .4rem; }
+.sp-meta { color: var(--muted); font-size: .94rem; margin-bottom: .6rem; }
+.sp-rule-chip {
+  display: inline-block; background: var(--accent-soft); color: var(--accent-dark); border: 1.5px solid var(--line);
+  border-radius: 999px; font-weight: 800; font-size: .82rem; padding: .1rem .65rem; margin: 0 .3rem .25rem 0;
+}
+.sp-tip {
+  display: flex; gap: .8rem; align-items: flex-start; background: #fffdf7; border: 1.5px solid var(--line);
+  border-radius: 16px; padding: .8rem 1rem; margin: .7rem 0;
+}
+.sp-tip .sp-tip-icon { font-size: 2rem; line-height: 1; }
+.sp-tip .sp-tip-name { font-weight: 800; color: var(--accent-dark); font-size: .9rem; }
+
+/* Say-to-spell tiles */
+.sp-say-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .8rem; margin: .4rem 0 .9rem; }
+.sp-say {
+  background: #fff; border: 1.5px solid var(--line); border-bottom: 5px solid var(--accent);
+  border-radius: 16px; padding: .8rem 1rem; box-shadow: 0 4px 12px rgba(40,34,90,.06);
+}
+.sp-say-word { font-family: 'Baloo 2', cursive; font-weight: 800; font-size: 1.5rem; color: var(--ink); line-height: 1.1; }
+.sp-say-syl { font-family: 'Patrick Hand', cursive; font-size: 1.35rem; color: var(--accent-dark); margin: .15rem 0 .3rem; letter-spacing: .04em; }
+.sp-say-cue { color: var(--muted); font-size: .92rem; line-height: 1.4; }
+
+/* Phonogram sound cards */
+.sp-ph-sym {
+  display: inline-block; min-width: 68px; text-align: center; font-family: 'Baloo 2', cursive; font-weight: 800;
+  font-size: 2.6rem; line-height: 1; color: var(--accent-dark); background: var(--accent-soft);
+  border: 2px solid var(--line); border-radius: 18px; padding: .4rem .9rem .5rem;
+}
+.sp-chip {
+  display: inline-block; background: var(--accent); color: #fff; font-weight: 800; font-size: .92rem;
+  border-radius: 999px; padding: .12rem .65rem; margin: .45rem .25rem 0 0;
+}
+.sp-examples { color: var(--muted); font-size: .92rem; margin-top: .45rem; line-height: 1.4; }
+
+/* Practice results */
+.sp-result { border: 1.5px solid; border-left-width: 6px; border-radius: 16px; padding: .7rem 1rem; margin: .5rem 0; line-height: 1.5; }
+.sp-result.ok  { background: #e3f7ec; border-color: #b9e6cf; border-left-color: #2f9e68; color: #1f6b47; }
+.sp-result.bad { background: #fff0ee; border-color: #f3c9c2; border-left-color: #d6523c; color: #8f2b1b; }
+.sp-result b { color: inherit; }
+.sp-result code { background: rgba(255,255,255,.7); border-radius: 8px; padding: .05rem .4rem; font-weight: 800; }
+.sp-stars { font-size: 1.7rem; letter-spacing: .1em; }
+
+/* Suffix flowchart */
+.sp-flow { display: flex; gap: .9rem; align-items: flex-start; background: #fff; border: 1.5px solid var(--line); border-radius: 16px; padding: .85rem 1rem; margin: .1rem 0 .55rem; }
+.sp-flow-num {
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  font-family: 'Baloo 2', cursive; font-weight: 800; font-size: 1.2rem;
+  background: linear-gradient(135deg, var(--accent-light), var(--accent)); box-shadow: 0 3px 0 var(--accent-dark);
+}
+.sp-flow-text { padding-top: .1rem; }
+</style>
+"""
 
 FALLBACK_LESSONS = [
     {
@@ -1657,7 +1771,6 @@ FALLBACK_QUESTIONS = [
     }
 ]
 
-
 @st.cache_data(ttl=600)
 def fetch_phonograms(_supabase):
     if _supabase is None:
@@ -1705,6 +1818,45 @@ def fetch_lesson_questions(_supabase, lesson_id: str):
     if not rows:
         rows = [q for q in FALLBACK_QUESTIONS if q.get("lesson_id") == lesson_id]
     return rows
+
+
+# ----------------------------------------------------------------------------
+# Small helpers
+# ----------------------------------------------------------------------------
+def _md_inline(text) -> str:
+    """Escape text for HTML, then keep simple **bold**, *italic* and `code` from the lesson data."""
+    out = html.escape(str(text or ""), quote=False)
+    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
+    out = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", out)
+    out = re.sub(r"(?<!\*)\*([^ *\n]+)\*(?!\*)", r"<i>\1</i>", out)
+    return out
+
+
+def _html(markup: str):
+    st.markdown(markup, unsafe_allow_html=True)
+
+
+def _banner(icon: str, title: str, sub: str):
+    _html(
+        f"""
+        <div class="uni-hero">
+          <div class="uni-hero-badge">{icon}</div>
+          <div>
+            <div class="uni-hero-title">{html.escape(title)}</div>
+            <div class="uni-hero-sub">{html.escape(sub)}</div>
+          </div>
+        </div>
+        """
+    )
+
+
+def _step_pill(text: str):
+    _html(f'<div class="step-pill">{html.escape(text)}</div>')
+
+
+def _stars(ratio: float) -> str:
+    n = 3 if ratio >= 0.9 else 2 if ratio >= 0.7 else 1 if ratio >= 0.4 else 0
+    return "⭐" * n + "☆" * (3 - n)
 
 
 def _parse_json_field(value, default):
@@ -1892,6 +2044,7 @@ def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None):
 
 
 def render_spelling_arena(supabase=None, user_id: str = None):
+    st.markdown(_ARENA_CSS, unsafe_allow_html=True)
     st.title("🐝 Spelling & Phonics Arena")
     st.caption("Master the 74 phonograms and 30 spelling rules with Otis — no guessing, no random sight-word memorization!")
 
