@@ -742,6 +742,7 @@ MAX_TOKENS = {
     "worksheet": 2048,
     "mark": 4096,
     "next_steps": 900,
+    "vocab_coach": 900,
     "quiz": 2048,
     "transcribe": 1500,
 }
@@ -1411,6 +1412,7 @@ def render_rule_carousel(subgenre: str, age_band: str):
 from lesson_hub import render_hub
 from question_bank import bank_questions, bank_record
 from vocabulary_vault import render_vocabulary_vault, render_guide_extras, render_arena_suggestions
+from vocab_coach import clean_vocab_coach, render_vocab_coach, vocab_coach_prompt
 try:
     from language_lessons import LEVELS as LANGUAGE_LEVELS
 except Exception as _la_exc:  # keep the rest of the app working if the file is missing
@@ -1877,6 +1879,22 @@ elif nav == "🏟️ Marking Arena":
                             result.pop("next_lessons", None)
                             st.session_state["last_marking"] = result
 
+                            # Words and phrases taken from THIS piece of writing (a separate, small request).
+                            try:
+                                with st.spinner("Inky is picking words and phrases from your writing..."):
+                                    coach_raw = call_json(
+                                        vocab_coach_prompt(
+                                            age_band, arena_genre, arena_subgenre or rubric_key, writing_text, personal_instruction()
+                                        ),
+                                        "vocab_coach",
+                                        temperature=0.4,
+                                    )
+                                result["vocab_coach"] = clean_vocab_coach(coach_raw, writing_text)
+                            except Exception as coach_exc:
+                                ilog(f"[inky] vocabulary coach failed, using the generic list: {coach_exc}")
+                                result.pop("vocab_coach", None)
+                            st.session_state["last_marking"] = result
+
                             summary_fb = (
                                 f"Strengths: {result.get('strengths', '')} | "
                                 f"Improvements: {result.get('improvements', '')} | "
@@ -1947,11 +1965,16 @@ elif nav == "🏟️ Marking Arena":
                     st.error("Inky couldn't pick next steps just now. Please try again in a moment.")
                     st.exception(exc)   # temporary: remove once fixed
 
-        render_arena_suggestions(
+        render_vocab_coach(
+            res,
             genre=str(res.get("subgenre") or "").split("::")[0],
-            age_band=age_band,
-            key_prefix="arena",
             award_xp=award_xp,
+            fallback=lambda: render_arena_suggestions(
+                genre=str(res.get("subgenre") or "").split("::")[0],
+                age_band=age_band,
+                key_prefix="arena",
+                award_xp=award_xp,
+            ),
         )
         render_score_reveal(res, rubric_key)
 
