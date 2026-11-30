@@ -52,21 +52,7 @@ from writing_tutor import (
     word_count,
     worksheet_content_prompt,
 )
-def get_openrouter_api_key() -> str:
-    # 1. Check top-level keys first
-    for key_name in ("OPENROUTER_API_KEY", "openrouter_api_key"):
-        if key_name in st.secrets and str(st.secrets[key_name]).strip():
-            return str(st.secrets[key_name]).strip()
 
-    # 2. Check [openrouter] section
-    if "openrouter" in st.secrets:
-        or_section = st.secrets["openrouter"]
-        for key_name in ("api_key", "OPENROUTER_API_KEY", "key"):
-            if key_name in or_section and str(or_section[key_name]).strip():
-                return str(or_section[key_name]).strip()
-
-    # 3. Fallback to environment variable
-    return os.getenv("OPENROUTER_API_KEY", "").strip()
 # ------------------------------------------------------------------
 # Page & Theme
 # ------------------------------------------------------------------
@@ -119,6 +105,7 @@ if not profile and os.environ.get("DEV_SKIP_LOGIN") == "1":
     }
     st.session_state["student_profile"] = profile
 
+
 def get_db():
     """The database connection, or None. Never raises."""
     try:
@@ -143,6 +130,7 @@ if not profile:
 # Stay signed in after a refresh, and put back any work in progress.
 ensure_session(profile["student_id"])
 restore_state(profile["student_id"])
+
 # ------------------------------------------------------------------
 # Theme: shared look + one atmosphere (background universe) per section
 # ------------------------------------------------------------------
@@ -698,21 +686,21 @@ def universe_css_for(nav_choice):
             return "<style>" + scene + "</style>"
     return ""
 
+
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------
-# OpenRouter Configuration & Model Routing
+# AI Provider Configuration & Model Routing
 # ------------------------------------------------------------------
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-# Gemini is tried FIRST; OpenRouter (free models only) is the fallback.
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"      # change with GEMINI_MODEL in secrets
-GEMINI_TIMEOUT = 30.0
+GEMINI_TEXT_MODEL = "gemini-2.5-flash"
+GEMINI_VISION_MODEL = "gemini-2.5-flash"
+
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 APP_TITLE = "The Writing Adventure"
 APP_REFERER = "https://the-writing-adventure.streamlit.app"
 
-# FREE MODELS ONLY. The app can never call a paid model: any model that is not on the
-# free list is refused by call_openrouter, even if it is passed in by mistake.
+# FREE MODELS ONLY on OpenRouter. Paid OpenRouter models are refused automatically.
 FREE_ROUTER = "openrouter/free"
 
 FREE_TEXT_MODELS = [
@@ -726,7 +714,7 @@ FREE_VISION_MODELS = [
     "mistralai/mistral-small-3.1-24b-instruct:free",
     "google/gemma-3-27b-it:free",
 ]
-MODEL_TIMEOUT = 25.0   # give up on a busy free model quickly and try the next one
+MODEL_TIMEOUT = 25.0   # give up on a busy model quickly and try the next one
 
 
 def is_free_model(model):
@@ -734,7 +722,7 @@ def is_free_model(model):
 
 
 def free_only(models):
-    """Keep only free models (this is the guard that makes paid models impossible)."""
+    """Keep only free OpenRouter models (guard that prevents paid OpenRouter models)."""
     return [m for m in models if is_free_model(m)]
 
 
@@ -753,23 +741,36 @@ MAX_TOKENS = {
 # Secrets / Environment Helpers
 # ------------------------------------------------------------------
 def get_secret(name, default=""):
+    candidates = [name, name.lower(), name.upper()]
     try:
-        if name in st.secrets and str(st.secrets[name]).strip():
-            return str(st.secrets[name]).strip()
+        for k in candidates:
+            if k in st.secrets and str(st.secrets[k]).strip():
+                return str(st.secrets[k]).strip()
     except Exception:
         pass
 
-    if name in ("OPENROUTER_API_KEY", "openrouter_api_key"):
+    if name.upper() == "GEMINI_API_KEY":
+        try:
+            for sec_name in ("gemini", "google", "GEMINI", "GOOGLE"):
+                if sec_name in st.secrets:
+                    sec = st.secrets[sec_name]
+                    for k in ("api_key", "GEMINI_API_KEY", "gemini_api_key", "key"):
+                        if k in sec and str(sec[k]).strip():
+                            return str(sec[k]).strip()
+        except Exception:
+            pass
+
+    if name.upper() == "OPENROUTER_API_KEY":
         try:
             if "openrouter" in st.secrets:
                 or_sec = st.secrets["openrouter"]
-                for k in ("api_key", "OPENROUTER_API_KEY", "key"):
+                for k in ("api_key", "OPENROUTER_API_KEY", "openrouter_api_key", "key"):
                     if k in or_sec and str(or_sec[k]).strip():
                         return str(or_sec[k]).strip()
         except Exception:
             pass
 
-    if name in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_KEY"):
+    if name.upper() in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_KEY"):
         try:
             if "supabase" in st.secrets:
                 sb_sec = st.secrets["supabase"]
@@ -778,137 +779,109 @@ def get_secret(name, default=""):
                     "SUPABASE_ANON_KEY": ("key", "anon_key", "SUPABASE_ANON_KEY", "SUPABASE_KEY"),
                     "SUPABASE_KEY": ("key", "SUPABASE_KEY", "SUPABASE_ANON_KEY"),
                 }
-                for k in alias_map.get(name, (name,)):
+                for k in alias_map.get(name.upper(), (name,)):
                     if k in sb_sec and str(sb_sec[k]).strip():
                         return str(sb_sec[k]).strip()
         except Exception:
             pass
 
-    return os.environ.get(name, default).strip()
+    for k in candidates:
+        val = os.environ.get(k, "").strip()
+        if val:
+            return val
+    return default
+
+
 # ------------------------------------------------------------------
-# OpenRouter Client & Resilient Fallback Loop
+# Multi-Provider Client & Resilient Fallback Loop (Gemini First)
 # ------------------------------------------------------------------
 @st.cache_resource
-def get_openrouter_client(api_key):
-    return OpenAI(
-        api_key=api_key,
-        base_url=OPENROUTER_BASE_URL,
-        default_headers={
+def get_provider_client(api_key, base_url, use_openrouter_headers=False):
+    headers = (
+        {
             "HTTP-Referer": APP_REFERER,
             "X-Title": APP_TITLE,
-        },
+        }
+        if use_openrouter_headers
+        else None
+    )
+    return OpenAI(
+        api_key=api_key,
+        base_url=base_url,
+        default_headers=headers,
         timeout=45.0,
     )
 
 
-def find_secret(*names, sections=()):
-    """Find a secret by any of several names.
+def _build_attempt_targets(models=None):
+    """Build ordered provider targets: Gemini first, then OpenRouter free models, Groq, and Mistral."""
+    targets = []
+    is_vision = models == FREE_VISION_MODELS
 
-    Looks at the top level of secrets.toml first, then inside the named [sections], then inside any
-    section, then in environment variables. Surrounding spaces and quote marks are cleaned off, and a
-    value pasted as NAME=value is trimmed to just the value, so common typing slips still work.
-    """
-    def clean(raw, name):
-        text = str(raw).strip().strip("\"'").strip()
-        if text.upper().startswith(name.upper() + "="):
-            text = text.split("=", 1)[1].strip().strip("\"'").strip()
-        return text
+    gemini_key = get_secret("GEMINI_API_KEY")
+    if gemini_key:
+        targets.append({
+            "provider": "Gemini",
+            "api_key": gemini_key,
+            "base_url": GEMINI_BASE_URL,
+            "model": GEMINI_VISION_MODEL if is_vision else GEMINI_TEXT_MODEL,
+            "or_headers": False,
+        })
 
-    def is_section(value):
-        return hasattr(value, "keys")
+    or_key = get_secret("OPENROUTER_API_KEY")
+    if or_key:
+        requested = list(models or FREE_TEXT_MODELS)
+        allowed = free_only(requested)
+        for skipped in set(requested) - set(allowed):
+            print(f"[inky] refused to use non-free model: {skipped}")
+        for m in allowed:
+            targets.append({
+                "provider": "OpenRouter",
+                "api_key": or_key,
+                "base_url": OPENROUTER_BASE_URL,
+                "model": m,
+                "or_headers": True,
+            })
 
-    try:
-        secrets = st.secrets
-        for name in names:                                    # 1. top level
-            if name in secrets and not is_section(secrets[name]) and clean(secrets[name], name):
-                return clean(secrets[name], name)
-        wanted = list(sections) + [k for k in secrets.keys() if k not in sections]
-        for section in wanted:                                # 2. in a [section]
-            if section in secrets and is_section(secrets[section]):
-                block = secrets[section]
-                for name in tuple(names) + ("api_key", "key"):
-                    if name in block and not is_section(block[name]) and clean(block[name], name):
-                        if section in sections or name in names:
-                            return clean(block[name], name)
-    except Exception:
-        pass
-    for name in names:                                        # 3. environment
-        if os.getenv(name, "").strip():
-            return clean(os.getenv(name), name)
-    return ""
+    if not is_vision:
+        groq_key = get_secret("GROQ_API_KEY")
+        if groq_key:
+            targets.append({
+                "provider": "Groq",
+                "api_key": groq_key,
+                "base_url": "https://api.groq.com/openai/v1",
+                "model": "llama-3.3-70b-versatile",
+                "or_headers": False,
+            })
 
+        mistral_key = get_secret("MISTRAL_API_KEY")
+        if mistral_key:
+            targets.append({
+                "provider": "Mistral",
+                "api_key": mistral_key,
+                "base_url": "https://api.mistral.ai/v1",
+                "model": "mistral-small-latest",
+                "or_headers": False,
+            })
 
-@st.cache_resource
-def get_gemini_client(api_key):
-    return OpenAI(api_key=api_key, base_url=GEMINI_BASE_URL, timeout=GEMINI_TIMEOUT)
-
-
-@st.cache_resource
-def _gemini_state():
-    """Shared by every student: when Gemini is resting after an error, so we don't wait on it each time."""
-    return {"off_until": 0.0}
-
-
-def _try_gemini(messages, max_tokens, temperature):
-    """Ask Gemini. Returns the text, or None when it is not set up, resting, or failed (the caller then falls back)."""
-    api_key = find_secret("GEMINI_API_KEY", "gemini_api_key", "GOOGLE_API_KEY", sections=("gemini", "google"))
-    if not api_key or find_secret("USE_GEMINI").lower() in ("false", "0", "no", "off"):
-        return None
-    state = _gemini_state()
-    if time.time() < state["off_until"]:
-        return None
-    model = find_secret("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
-    client = get_gemini_client(api_key)
-    # Gemini counts its thinking in max_tokens, so give it some extra room.
-    kwargs = dict(model=model, messages=messages, max_tokens=max_tokens + 400, temperature=temperature)
-    try:
-        try:
-            resp = client.chat.completions.create(reasoning_effort="low", **kwargs)
-        except Exception as exc:
-            if "reasoning" not in str(exc).lower():
-                raise
-            resp = client.chat.completions.create(**kwargs)           # this model has no reasoning setting
-        text = (resp.choices[0].message.content or "").strip()
-        if not text:
-            raise RuntimeError("Gemini returned an empty answer.")
-        st.session_state["last_model_used"] = f"gemini:{model}"
-        return text
-    except Exception as exc:
-        low = str(exc).lower()
-        if any(w in low for w in ("401", "403", "api key not valid", "permission_denied", "api_key_invalid", "unauthenticated")):
-            state["off_until"] = time.time() + 1800                      # a bad key: rest for 30 minutes
-            print(f"[inky] Gemini rejected the API key, using OpenRouter for 30 minutes: {str(exc)[:160]}")
-        elif "429" in low or "quota" in low or "rate" in low or "resource_exhausted" in low:
-            state["off_until"] = time.time() + 60                        # busy or out of free quota: rest a minute
-            print(f"[inky] Gemini is busy or out of free quota, using OpenRouter for a minute: {str(exc)[:160]}")
-        else:
-            print(f"[inky] Gemini failed, using OpenRouter: {str(exc)[:160]}")
-        return None
+    return targets
 
 
 def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7):
-    """Ask Gemini first. If that is not set up or fails, try the FREE OpenRouter models in turn.
-
-    (The name is kept so every screen keeps working.) Paid OpenRouter models are never used.
-    """
-    text = _try_gemini(messages, max_tokens, temperature)
-    if text:
-        return text
-
-    api_key = find_secret("OPENROUTER_API_KEY", "openrouter_api_key", sections=("openrouter",)) or get_secret("OPENROUTER_API_KEY")
-    if not api_key:
-        print("[inky] no usable API key: add GEMINI_API_KEY and/or OPENROUTER_API_KEY to the secrets")
+    """Try Gemini first, then OpenRouter free models and any other configured providers."""
+    targets = _build_attempt_targets(models=models)
+    if not targets:
+        print("[inky] no API keys configured (checked GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY)")
         raise RuntimeError("Inky can't reach its helper right now. Please tell your teacher or parent.")
-    client = get_openrouter_client(api_key)
-    requested = list(models or FREE_TEXT_MODELS)
-    models = free_only(requested)
-    for skipped in set(requested) - set(models):
-        print(f"[inky] refused to use non-free model: {skipped}")
+
     errors = []
-    for model in models:
+    auth_failures = 0
+
+    for t in targets:
         try:
+            client = get_provider_client(t["api_key"], t["base_url"], t["or_headers"])
             resp = client.chat.completions.create(
-                model=model,
+                model=t["model"],
                 messages=messages,
                 max_tokens=max_tokens,
                 temperature=temperature,
@@ -917,20 +890,22 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7):
             text = (resp.choices[0].message.content or "").strip()
             if not text:
                 raise RuntimeError("Empty response from model.")
-            st.session_state["last_model_used"] = model
+            st.session_state["last_model_used"] = f"{t['provider']}:{t['model']}"
             return text
         except Exception as exc:
             msg = str(exc)
-            errors.append(f"{model}: {msg[:110]}")
+            errors.append(f"{t['provider']}/{t['model']}: {msg[:110]}")
             low = msg.lower()
-            if "401" in low or "invalid api key" in low:
-                print("[inky] OpenRouter rejected the API key")
-                raise RuntimeError("Inky can't reach its helper right now. Please tell your teacher or parent.")
-    print("[inky] every free model failed: " + " || ".join(errors))
+            if "401" in low or "invalid api key" in low or "api_key_invalid" in low:
+                auth_failures += 1
+            continue
+
+    if auth_failures == len(targets):
+        print("[inky] all configured providers rejected their API keys")
+        raise RuntimeError("Inky can't reach its helper right now. Please tell your teacher or parent.")
+
+    print("[inky] every configured provider/model failed: " + " || ".join(errors))
     raise RuntimeError("Inky is very busy right now. Please try again in a moment.")
-
-
-call_llm = call_openrouter
 
 
 def _fix_json_line(line):
@@ -1421,6 +1396,7 @@ except Exception as _gr_exc:
     GRAMMAR_LEVELS = None
     print(f"[inky] grammar lessons could not be loaded: {_gr_exc}")
 
+
 def render_language_arts():
     render_hub({
         "prefix": "la",
@@ -1436,6 +1412,7 @@ def render_language_arts():
         "missing": "The language lessons file is missing. Put language_lessons.py in the same folder as app.py, then restart the app.",
     })
 
+
 def vault_ai_quiz(focus, n, previous_words):
     """Used by the Vocabulary Vault's AI quiz."""
     data = call_json(
@@ -1444,6 +1421,8 @@ def vault_ai_quiz(focus, n, previous_words):
         temperature=0.75,
     )
     return data.get("questions", [])
+
+
 def render_grammar():
     render_hub({
         "prefix": "gr",
@@ -1459,6 +1438,7 @@ def render_grammar():
         "back_label": "📚 Back to topic",
         "missing": "The grammar lessons file is missing. Put grammar_lessons.py in the same folder as app.py, then restart the app.",
     })
+
 
 # ------------------------------------------------------------------
 # App Init & Sidebar
@@ -1477,7 +1457,6 @@ with st.sidebar:
 
     st.divider()
 
-    # --- Your existing sidebar code continues below (keep the same indentation) ---
     st.markdown("## 🦉 Writer Profile")
     student_name = st.text_input(
         "Your Name",
@@ -1754,6 +1733,7 @@ elif nav == "🥋 The Writing Dojo":
 
     full_draft = "\n\n".join(txt.strip() for _, txt in draft_parts if txt.strip())
     st.markdown("---")
+
 # ==================================================================
 # VIEW 2: MARKING ARENA (Cambridge 25-Mark Rubric + OCR + Stage 6 Audit)
 # ==================================================================
@@ -1931,6 +1911,7 @@ elif nav == "🏟️ Marking Arena":
             award_xp=award_xp,
         )
         render_score_reveal(res, rubric_key)
+
 # ==================================================================
 # VIEW: READING
 # ==================================================================
@@ -1950,6 +1931,7 @@ elif nav == "📚 Vocabulary Vault":
         "ai_quiz": vault_ai_quiz,
         "age_band": lambda: st.session_state.get("age_band", ""),
     })
+
 # ==================================================================
 # VIEW 4: GRAMMAR & PUNCTUATION
 # ==================================================================
@@ -1958,6 +1940,7 @@ elif nav == "✏️ Grammar & Punctuation":
         "Pick your level, choose a topic, then learn the rules and practise to earn XP!"
     )
     render_grammar()
+
 # ==================================================================
 # VIEW: LANGUAGE ARTS
 # ==================================================================
