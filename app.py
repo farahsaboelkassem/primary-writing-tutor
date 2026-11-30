@@ -732,8 +732,8 @@ MAX_TOKENS = {
     "feedback": 320,
     "toolkit": 700,
     "worksheet": 1300,
-    "mark": 1800,
-    "quiz": 1200,
+    "mark": 4096,
+    "quiz": 2048,
     "transcribe": 1500,
 }
 
