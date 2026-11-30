@@ -990,18 +990,17 @@ def friendly_error(exc):
 def next_steps_prompt(res, catalog_text, writing_text):
     """Second, small request: pick lessons for a piece that has already been marked."""
     return (
-        "A child's writing has already been marked. Choose the lessons that would help most next.\n"
+        "You are an experienced teacher. A child's writing has already been marked.\n"
         f"Strengths: {res.get('strengths', '')}\n"
         f"Improvements: {res.get('improvements', '')}\n"
         f"Wish: {res.get('wish', '')}\n"
         f"Child's writing:\n{str(writing_text)[:1500]}\n\n"
-        "Lessons you may choose from (one per line, id=title):\n"
+        "LESSON LIST. For next_lessons, choose ONLY ids from this list (id=title). Pick the 1 to 3 lessons "
+        "that would help most with the mistakes you actually saw in THIS writing, most important first. "
+        "Use [] if the writing has no clear mistakes to fix:\n"
         f"{catalog_text}\n\n"
-        # TODO: if next steps look wrong, replace the instruction below with the original
-        # next_lessons instructions from piece_marking_prompt (writing_tutor.py).
-        'Return JSON only, like: {"next_lessons": [{"id": "<lesson id from the list>", '
-        '"why": "<one short sentence about the mistake it fixes>"}]}. '
-        "Choose 2 to 3 lessons. Use ONLY ids from the list above."
+        'Return ONLY JSON in this shape (no prose outside JSON):\n'
+        '{"next_lessons": ["<up to 3 ids from the LESSON LIST>"]}'
     )
 
 

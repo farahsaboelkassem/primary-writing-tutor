@@ -3979,6 +3979,10 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
         )
         parts.append(lesson_catalog)
         parts.append("")
+    # Only ask for next_lessons when a lesson list was supplied (the app now asks for next steps in a second step).
+    next_lessons_line = (
+        '  "next_lessons": ["<up to 3 ids from the LESSON LIST>"],\n' if lesson_catalog else ""
+    )
     parts.append(
         'Return ONLY JSON in this shape (no prose outside JSON):\n'
         '{\n'
@@ -3992,7 +3996,7 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
         '  "strengths": "<2 sentences>",\n'
         '  "improvements": "<2 sentences>",\n'
         '  "wish": "<one actionable next step>",\n'
-        '  "next_lessons": ["<up to 3 ids from the LESSON LIST>"],\n'
+        + next_lessons_line +
         '  "fixes": [{"wrote": "<exact words from the text>", "better": "<corrected words>", "why": "<5 to 10 words a child understands>"}]\n'
         '}'
     )
