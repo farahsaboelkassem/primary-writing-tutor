@@ -1,178 +1,1663 @@
-import html
 import json
-import re
-
 import streamlit as st
 
-
 # ============================================================================
-# SPELLING & PHONICS ARENA MODULE (Drop-in for primary-writing-tutor)
-# ============================================================================
-# Wired into app.py: render_spelling_arena(supabase, user_id, bubble, award_xp, log_activity).
-# Spelling lessons are logged to the student's account so the Home page and the Progress
-# screen can see them, and XP is only paid for improvement, so retaking cannot farm XP.
+# SPELLING & PHONICS ARENA MODULE (v3 - Synced with v2 IDs & rule_note schema)
 # ============================================================================
 
+FALLBACK_LESSONS = [
+    {
+        "lesson_id": "L2_01",
+        "lesson_number": 1,
+        "rule_codes": [
+            "Rule 1"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G1-G2",
+        "title": "Soft vs. Hard C (and Adding K)",
+        "rule_statement": "C always softens to /s/ when followed by E, I, or Y. Otherwise, C says /k/.",
+        "otis_tip": "Check the letter right after C: E, I, or Y makes C say /s/; A, O, U, a consonant, or the end of a word makes C say /k/. Add K before -ing, -ed, or -y after a single C when /k/ must stay hard (picnicking).",
+        "say_to_spell_examples": [
+            {
+                "word": "circus",
+                "syllables": "cir-cus",
+                "cue": "C before I = /s/, C before U = /k/"
+            },
+            {
+                "word": "picnicking",
+                "syllables": "pic-nick-ing",
+                "cue": "Add K to keep /k/ before I"
+            }
+        ],
+        "exceptions_note": "True exceptions: arcing, soccer, Celtic (cultural), and Italian words like cello and ciao.",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 1
+    },
+    {
+        "lesson_id": "L2_02",
+        "lesson_number": 2,
+        "rule_codes": [
+            "Rule 2"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G1-G2",
+        "title": "Soft vs. Hard G",
+        "rule_statement": "G may soften to /j/ only when followed by E, I, or Y. Otherwise, G says /g/.",
+        "otis_tip": "G never says /j/ before A, O, U, a consonant, or at the end of a word. Before E, I, or Y it may say /j/ (giant, gem, gym) or stay hard /g/ (get, gift, girl).",
+        "say_to_spell_examples": [
+            {
+                "word": "giant",
+                "syllables": "gi-ant",
+                "cue": "G before I = /j/"
+            },
+            {
+                "word": "gift",
+                "syllables": "gift",
+                "cue": "G before I keeps hard /g/"
+            }
+        ],
+        "exceptions_note": "Italian words use gh (ghetto, spaghetti) and French/Spanish words use gu (guide, guitar) to keep /g/ before E or I.",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 2
+    },
+    {
+        "lesson_id": "L2_03",
+        "lesson_number": 3,
+        "rule_codes": [
+            "Rule 3"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G1-G2",
+        "title": "No Endings in I, U, V, or J",
+        "rule_statement": "English words do not end in I, U, V, or J.",
+        "otis_tip": "Use Y instead of I at the end of English words, and pick endings with Y or W (ay, ey, oy, aw, ow, ew) instead of I or U at the end of a word.",
+        "say_to_spell_examples": [
+            {
+                "word": "tray",
+                "syllables": "tray",
+                "cue": "AY at end of word instead of AI"
+            },
+            {
+                "word": "saw",
+                "syllables": "saw",
+                "cue": "AW at end of word instead of AU"
+            }
+        ],
+        "exceptions_note": "Exceptions are mostly foreign words (sushi, tofu, ski), slang/abbreviations (hi, taxi, flu), and the words I, you, and thou.",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 3
+    },
+    {
+        "lesson_id": "L2_04",
+        "lesson_number": 4,
+        "rule_codes": [
+            "Rule 4"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G1-G2",
+        "title": "A, E, O, U at the End of a Syllable",
+        "rule_statement": "A, E, O, U usually say their names at the end of a syllable.",
+        "otis_tip": "When a vowel sits at the end of an open syllable, it usually says its long name (go, me, ro-bot). Dividing between double consonants puts the vowel in the middle of a syllable so it stays short (din-ner).",
+        "say_to_spell_examples": [
+            {
+                "word": "robot",
+                "syllables": "ro-bot",
+                "cue": "O at end of first syllable says /\u014d/"
+            },
+            {
+                "word": "dinner",
+                "syllables": "din-ner",
+                "cue": "Split between NN so I is in the middle (/\u012d/)"
+            }
+        ],
+        "exceptions_note": "Short vowels usually appear in the middle of syllables or before double consonants.",
+        "dialect_note": "US /pr\u014fs-\u0115s/ vs. UK /pr\u014d-s\u0115s/ in 'process'; US /b\u0115n/ vs. UK /b\u0113n/ in 'been'.",
+        "sort_order": 4
+    },
+    {
+        "lesson_id": "L2_05",
+        "lesson_number": 5,
+        "rule_codes": [
+            "Rule 6"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G1-G2",
+        "title": "One-Syllable Words Ending in Single Vowel Y",
+        "rule_statement": "When a one-syllable word ends in a single vowel Y, it says /\u012b/.",
+        "otis_tip": "In short one-syllable words like by, my, cry, fly, and try, a solo Y at the end says long /\u012b/.",
+        "say_to_spell_examples": [
+            {
+                "word": "try",
+                "syllables": "try",
+                "cue": "Single vowel Y at end of 1-syllable word = /\u012b/"
+            },
+            {
+                "word": "fly",
+                "syllables": "fly",
+                "cue": "Single vowel Y at end of 1-syllable word = /\u012b/"
+            }
+        ],
+        "exceptions_note": "Applies to single vowel Y in one-syllable words (not multi-letter ay, ey, oy).",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 5
+    },
+    {
+        "lesson_id": "L2_06",
+        "lesson_number": 6,
+        "rule_codes": [
+            "Rule 9"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G2",
+        "title": "Spelling /\u0101/ at the End of a Base Word (AY vs. EY)",
+        "rule_statement": "AY usually spells the sound /\u0101/ at the end of a base word.",
+        "otis_tip": "When you hear /\u0101/ at the end of a base word, spell it AY most of the time (play, stay, dismay), and learn the small group of EY words (they, obey, survey, hey, prey, convey).",
+        "say_to_spell_examples": [
+            {
+                "word": "dismay",
+                "syllables": "dis-may",
+                "cue": "AY spells /\u0101/ at end of base word"
+            },
+            {
+                "word": "they",
+                "syllables": "they",
+                "cue": "EY spells /\u0101/ in this common word"
+            }
+        ],
+        "exceptions_note": "Ten common words spell /\u0101/ at the end with EY (they, convey, obey, hey, ley, osprey, prey, purvey, survey, whey).",
+        "dialect_note": "UK spells 'grey'; US usually spells 'gray'.",
+        "sort_order": 6
+    },
+    {
+        "lesson_id": "L2_07",
+        "lesson_number": 7,
+        "rule_codes": [
+            "Rule 10"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G2",
+        "title": "Single A at the End of a Word",
+        "rule_statement": "When a word ends with the phonogram A, it says /\u00e4/.",
+        "otis_tip": "When a word ends in a single A, say its broad /\u00e4/ sound (like in father) rather than a short vowel.",
+        "say_to_spell_examples": [
+            {
+                "word": "zebra",
+                "syllables": "ze-bra",
+                "cue": "Final A says /\u00e4/"
+            },
+            {
+                "word": "panda",
+                "syllables": "pan-da",
+                "cue": "Final A says /\u00e4/"
+            }
+        ],
+        "exceptions_note": "Follows the single-A word-ending pattern across thousands of words.",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 7
+    },
+    {
+        "lesson_id": "L2_08",
+        "lesson_number": 8,
+        "rule_codes": [
+            "Rule 11"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G1-G2",
+        "title": "Q Always Needs U (QU)",
+        "rule_statement": "Q always needs a U; therefore, U is not a vowel here.",
+        "otis_tip": "Q and U team up as the phonogram QU (/kw/). Because U is part of QU, it does not act as a separate vowel sound.",
+        "say_to_spell_examples": [
+            {
+                "word": "queen",
+                "syllables": "queen",
+                "cue": "QU says /kw/; EE is the vowel"
+            },
+            {
+                "word": "quit",
+                "syllables": "quit",
+                "cue": "QU says /kw/; I is the short vowel"
+            }
+        ],
+        "exceptions_note": "Foreign spellings usually follow QU, with rare exceptions like Iraq.",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 8
+    },
+    {
+        "lesson_id": "L2_09",
+        "lesson_number": 9,
+        "rule_codes": [
+            "Rule 12.1"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G1-G2",
+        "title": "Silent Final E \u2014 Job 1: Long Vowel",
+        "rule_statement": "The vowel says its name because of the E.",
+        "otis_tip": "Silent Final E can jump back over a consonant (or two) so the vowel says its long name (cape, bike, home, cute).",
+        "say_to_spell_examples": [
+            {
+                "word": "cape",
+                "syllables": "cape",
+                "cue": "Silent E makes A say /\u0101/"
+            },
+            {
+                "word": "home",
+                "syllables": "home",
+                "cue": "Silent E makes O say /\u014d/"
+            }
+        ],
+        "exceptions_note": "Not every silent E makes a long vowel\u2014check the other silent E jobs when the vowel is short.",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 9
+    },
+    {
+        "lesson_id": "L2_10",
+        "lesson_number": 10,
+        "rule_codes": [
+            "Rule 12.2"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G1-G2",
+        "title": "Silent Final E \u2014 Job 2: No V or U at the End",
+        "rule_statement": "English words do not end in V or U.",
+        "otis_tip": "When a word ends in /v/ (have, give, love) or /oo/ or /\u016b/ (blue, true, glue), add a silent final E so the word does not end in V or U.",
+        "say_to_spell_examples": [
+            {
+                "word": "give",
+                "syllables": "give",
+                "cue": "Silent E prevents ending in V"
+            },
+            {
+                "word": "blue",
+                "syllables": "blue",
+                "cue": "Silent E prevents ending in U"
+            }
+        ],
+        "exceptions_note": "Applies whenever a native/standard word would otherwise end in V or U.",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 10
+    },
+    {
+        "lesson_id": "L2_11",
+        "lesson_number": 11,
+        "rule_codes": [
+            "Rule 12.3"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G2-G3",
+        "title": "Silent Final E \u2014 Job 3: Soft C and Soft G",
+        "rule_statement": "The C says /s/ and the G says /j/ because of the E.",
+        "otis_tip": "A silent E at the end keeps C saying /s/ (voice, dance) or G saying /j/ (cage, large, orange) instead of /k/ or /g/.",
+        "say_to_spell_examples": [
+            {
+                "word": "voice",
+                "syllables": "voice",
+                "cue": "Silent E keeps C soft /s/"
+            },
+            {
+                "word": "cage",
+                "syllables": "cage",
+                "cue": "Silent E makes G say /j/"
+            }
+        ],
+        "exceptions_note": "Works alongside Rules 1 and 2 whenever C or G needs E at the end.",
+        "dialect_note": "US 'defense/offense' vs. UK 'defence/offence'.",
+        "sort_order": 11
+    },
+    {
+        "lesson_id": "L2_12",
+        "lesson_number": 12,
+        "rule_codes": [
+            "Rule 12.4"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G2-G3",
+        "title": "Silent Final E \u2014 Job 4: Every Syllable Needs a Vowel",
+        "rule_statement": "Every syllable must have a written vowel.",
+        "otis_tip": "When L or R forms a final syllable without a clear vowel sound (ta-ble, pud-dle, a-cre), silent E supplies the written vowel for that syllable.",
+        "say_to_spell_examples": [
+            {
+                "word": "table",
+                "syllables": "ta-ble",
+                "cue": "Silent E gives the -ble syllable a written vowel"
+            },
+            {
+                "word": "puddle",
+                "syllables": "pud-dle",
+                "cue": "Silent E gives the -dle syllable a written vowel"
+            }
+        ],
+        "exceptions_note": "Acre keeps silent E in both US and UK; other -re/-er words vary by dialect.",
+        "dialect_note": "US often uses -er (center, meter) while UK uses -re (centre, metre).",
+        "sort_order": 12
+    },
+    {
+        "lesson_id": "L2_13",
+        "lesson_number": 13,
+        "rule_codes": [
+            "Rule 19",
+            "Rule 20"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G2-G3",
+        "title": "Past Tense -ED Sounds (/\u0115d-d-t/) & Irregulars",
+        "rule_statement": "To make a verb past tense, add -ED unless it is irregular. -ED forms another syllable when the base ends in /d/ or /t/; otherwise it says /d/ or /t/.",
+        "otis_tip": "If a verb ends in /t/ or /d/ (planted, landed), -ED adds a whole extra syllable /\u0115d/. Otherwise it says /d/ after voiced sounds (played) or /t/ after unvoiced sounds (jumped).",
+        "say_to_spell_examples": [
+            {
+                "word": "planted",
+                "syllables": "plant-ed",
+                "cue": "Base ends in /t/ -> -ED adds syllable /\u0115d/"
+            },
+            {
+                "word": "jumped",
+                "syllables": "jumped",
+                "cue": "Base ends in unvoiced /p/ -> -ED says /t/"
+            }
+        ],
+        "exceptions_note": "Irregular verbs change pattern instead of adding -ED (go -> went, sing -> sang/sung, put -> put).",
+        "dialect_note": "US often uses -ed (dreamed, learned); UK often uses -t (dreamt, learnt).",
+        "sort_order": 13
+    },
+    {
+        "lesson_id": "L2_14",
+        "lesson_number": 14,
+        "rule_codes": [
+            "Rule 21",
+            "Rule 22"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G2-G3",
+        "title": "Plurals & 3rd-Person Verbs (-S vs. -ES)",
+        "rule_statement": "Add -S unless the word hisses or changes, then add -ES (with occasional no-change/irregular nouns and 4 irregular 3rd-person verbs).",
+        "otis_tip": "If a word ends in a hissing sound (/ch, s, sh, x, z/) or changes (Y to I, F to V), add -ES (boxes, wishes, babies, wolves). Otherwise add -S.",
+        "say_to_spell_examples": [
+            {
+                "word": "boxes",
+                "syllables": "box-es",
+                "cue": "Ends in hissing /ks/ -> add -ES"
+            },
+            {
+                "word": "babies",
+                "syllables": "ba-bies",
+                "cue": "Y changes to I before -ES"
+            }
+        ],
+        "exceptions_note": "No-change nouns (deer, sheep), irregular plurals (child -> children, foot -> feet), and 4 irregular 3rd-person verbs (has, does, goes, is).",
+        "dialect_note": "Same core rule across US and UK English.",
+        "sort_order": 14
+    },
+    {
+        "lesson_id": "L2_15",
+        "lesson_number": 15,
+        "rule_codes": [
+            "Rule 25",
+            "Rule 26",
+            "Rule 27",
+            "Rule 29",
+            "Rule 30"
+        ],
+        "grade_band": "lower",
+        "target_grade": "G2-G3",
+        "title": "Short-Vowel Endings (DGE, CK, TCH), Z & F/L/S Doubling",
+        "rule_statement": "DGE and CK follow a single short vowel; TCH follows a single non-long vowel; Z (never S) starts /z/; F, L, S often double after a single vowel at word end.",
+        "otis_tip": "After a single short vowel, use DGE for /j/ (badge) and CK for /k/ (back); TCH follows a single non-long vowel (match, watch). Start /z/ words with Z, and often double F, L, S at the end of short words (off, ball, miss).",
+        "say_to_spell_examples": [
+            {
+                "word": "badge",
+                "syllables": "badge",
+                "cue": "Single short vowel /\u0103/ -> DGE"
+            },
+            {
+                "word": "zipper",
+                "syllables": "zip-per",
+                "cue": "Z (never S) spells /z/ at start of base word"
+            }
+        ],
+        "exceptions_note": "Rule 30 says we 'often' double F, L, S (and sometimes BB, DD, GG, NN, RR, TT, ZZ) after a single vowel at word end.",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 15
+    },
+    {
+        "lesson_id": "L2_16",
+        "lesson_number": 16,
+        "rule_codes": [
+            "Rule 5"
+        ],
+        "grade_band": "upper",
+        "target_grade": "G4",
+        "title": "I and Y at the End of a Syllable",
+        "rule_statement": "I and Y may say /\u012d/ or /\u012b/ at the end of a syllable.",
+        "otis_tip": "When I or Y sits at the end of a syllable, test both /\u012d/ and /\u012b/ (cli-nic, vi-o-lin, cy-nic, ty-po) and check nearby double consonants when syllables split.",
+        "say_to_spell_examples": [
+            {
+                "word": "clinic",
+                "syllables": "clin-ic",
+                "cue": "I at end of first syllable = /\u012d/"
+            },
+            {
+                "word": "violin",
+                "syllables": "vi-o-lin",
+                "cue": "I at end of first syllable = /\u012b/"
+            }
+        ],
+        "exceptions_note": "Rule 5 states 'may' say /\u012d/ or /\u012b/\u2014always check word meaning and pronunciation.",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 16
+    },
+    {
+        "lesson_id": "L2_17",
+        "lesson_number": 17,
+        "rule_codes": [
+            "Rule 7"
+        ],
+        "grade_band": "upper",
+        "target_grade": "G4",
+        "title": "Y vs. I Saying /\u0113/ in Multisyllable Words",
+        "rule_statement": "Y says /\u0113/ only at the end of a multisyllable base word. I says /\u0113/ at the end of a syllable followed by a vowel and at the end of foreign words.",
+        "otis_tip": "At the end of a multisyllable base word, /\u0113/ is usually Y (happy, ability). When I sits at the end of a syllable right before another vowel (ra-di-us, sta-di-um) or in foreign words (spaghetti), I says /\u0113/.",
+        "say_to_spell_examples": [
+            {
+                "word": "radius",
+                "syllables": "ra-di-us",
+                "cue": "I at syllable end before vowel U = /\u0113/"
+            },
+            {
+                "word": "ability",
+                "syllables": "a-bil-i-ty",
+                "cue": "Y at end of multisyllable base = /\u0113/"
+            }
+        ],
+        "exceptions_note": "A small set of words end in single E saying /\u0113/ (recipe, coyote, simile, karate).",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 17
+    },
+    {
+        "lesson_id": "L2_18",
+        "lesson_number": 18,
+        "rule_codes": [
+            "Rule 8"
+        ],
+        "grade_band": "upper",
+        "target_grade": "G4",
+        "title": "I and O Before Two Consonants",
+        "rule_statement": "I and O may say /\u012b/ and /\u014d/ when followed by two consonants.",
+        "otis_tip": "Before two consonants, I and O sometimes stay long (bold, post, pint, wild) instead of turning short (bond, print). Test both sounds when decoding.",
+        "say_to_spell_examples": [
+            {
+                "word": "bold",
+                "syllables": "bold",
+                "cue": "O before LD says /\u014d/"
+            },
+            {
+                "word": "pint",
+                "syllables": "pint",
+                "cue": "I before NT says /\u012b/"
+            }
+        ],
+        "exceptions_note": "Rule 8 says 'may'\u2014many words before two consonants still use short vowels (bond, print).",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 18
+    },
+    {
+        "lesson_id": "L2_19",
+        "lesson_number": 19,
+        "rule_codes": [
+            "Rule 12.5",
+            "Rule 12.6",
+            "Rule 12.7",
+            "Rule 12.8",
+            "Rule 12.9"
+        ],
+        "grade_band": "upper",
+        "target_grade": "G4",
+        "title": "Silent Final E \u2014 Jobs 5\u20139 (Plurals, Length, Voiced TH, Meaning & Unseen)",
+        "rule_statement": "Silent E can prevent singular S words from looking plural (12.5), lengthen tiny words (12.6), voice TH to /TH/ (12.7), clarify meaning/homophones (12.8), or appear for an unseen reason (12.9).",
+        "otis_tip": "Not every silent E makes a long vowel! It keeps singular S words like house or goose from looking plural, turns TH into voiced /TH/ (breathe, bathe), or separates homophones like ore vs. or.",
+        "say_to_spell_examples": [
+            {
+                "word": "breathe",
+                "syllables": "breathe",
+                "cue": "Silent E makes TH voiced /TH/ (vs. noun breath)"
+            },
+            {
+                "word": "house",
+                "syllables": "house",
+                "cue": "Silent E keeps singular S word from looking plural"
+            }
+        ],
+        "exceptions_note": "Job 12.9 covers a small set with unseen historical reasons (come, some, done, were, where, giraffe).",
+        "dialect_note": "Same core jobs across US and UK English.",
+        "sort_order": 19
+    },
+    {
+        "lesson_id": "L2_20",
+        "lesson_number": 20,
+        "rule_codes": [
+            "Rule 13"
+        ],
+        "grade_band": "upper",
+        "target_grade": "G4-G5",
+        "title": "Adding Suffixes to Silent Final E Words",
+        "rule_statement": "Drop the silent final E when adding a vowel suffix only if it is allowed by other spelling rules.",
+        "otis_tip": "Ask two questions: (1) Does the suffix start with a vowel? (2) Does dropping E keep C soft (/s/) or G soft (/j/)? If BOTH are YES, drop E; if either is NO (courageous, noticeable), keep E.",
+        "say_to_spell_examples": [
+            {
+                "word": "noticing",
+                "syllables": "no-tic-ing",
+                "cue": "Vowel suffix -ing keeps C before I -> drop E"
+            },
+            {
+                "word": "courageous",
+                "syllables": "cour-a-geous",
+                "cue": "Keep E before -ous so G stays /j/"
+            }
+        ],
+        "exceptions_note": "Exceptions include truly, duly, argument, awful, ninth, wholly, mileage, dyeing, singeing.",
+        "dialect_note": "US drops E in judgment/acknowledgment; UK retains E in judgement/acknowledgement.",
+        "sort_order": 20
+    },
+    {
+        "lesson_id": "L2_21",
+        "lesson_number": 21,
+        "rule_codes": [
+            "Rule 14"
+        ],
+        "grade_band": "upper",
+        "target_grade": "G5-G6",
+        "title": "Doubling Consonants & Accented Syllables (1V + 1C)",
+        "rule_statement": "Double the last consonant when adding a vowel suffix to words ending in one vowel followed by one consonant, only if the syllable before the suffix is accented.",
+        "otis_tip": "Put your hand under your chin to feel where the word's stress falls. Double the final consonant before a vowel suffix ONLY when the base ends in 1 vowel + 1 consonant AND the syllable right before the suffix is accented (be-GIN-ning vs. O-pen-ing).",
+        "say_to_spell_examples": [
+            {
+                "word": "beginning",
+                "syllables": "be-gin-ning",
+                "cue": "Stress on GIN before -ing -> double N"
+            },
+            {
+                "word": "opening",
+                "syllables": "o-pen-ing",
+                "cue": "Stress on O (not pen) -> single N"
+            }
+        ],
+        "exceptions_note": "Do not double X (/ks/) or W/Y vowel teams, or before -ic, -ify, -ity (magnetic, normality). Exception: excellent.",
+        "dialect_note": "UK often doubles final L even in unaccented syllables (travelled, signalling); US uses single L (traveled, signaling).",
+        "sort_order": 21
+    },
+    {
+        "lesson_id": "L2_22",
+        "lesson_number": 22,
+        "rule_codes": [
+            "Rule 15",
+            "Rule 16"
+        ],
+        "grade_band": "upper",
+        "target_grade": "G4-G5",
+        "title": "Single Vowel Y + Suffixes & No Double I",
+        "rule_statement": "Single vowel Y changes to I when adding any ending, unless the ending begins with I. Two I's cannot be next to one another in English words.",
+        "otis_tip": "Change single vowel Y to I before any ending (business, happiness, tried) EXCEPT when the ending starts with I (studying, crying), because two I's cannot sit together. Multi-letter ay/ey/oy keep Y.",
+        "say_to_spell_examples": [
+            {
+                "word": "business",
+                "syllables": "busi-ness",
+                "cue": "Single Y -> I before -ness"
+            },
+            {
+                "word": "studying",
+                "syllables": "stud-y-ing",
+                "cue": "Keep Y because -ing starts with I"
+            }
+        ],
+        "exceptions_note": "A few 1-syllable words retain Y (shyly, dryness, buyer); rare foreign/loan words have double I (skiing, radii, Hawaii).",
+        "dialect_note": "Some words allow variant Y/I forms (drier/dryer, flier/flyer).",
+        "sort_order": 22
+    },
+    {
+        "lesson_id": "L2_23",
+        "lesson_number": 23,
+        "rule_codes": [
+            "Rule 17",
+            "Rule 18"
+        ],
+        "grade_band": "upper",
+        "target_grade": "G5-G6",
+        "title": "Latin Spellings of /sh/ (TI, CI, SI vs. SH & CH)",
+        "rule_statement": "TI, CI, and SI are used only at the beginning of any syllable after the first one. SH spells /sh/ at the beginning of a base word, at the end of a syllable, and in -ship (never after syllable 1 except -ship).",
+        "otis_tip": "Use SH at the start of a base word or end of a syllable (finish, friendship). Use TI, CI, or SI (also /zh/ in SI) only at the start of a syllable AFTER the first\u2014matching roots ending in T (TI), C (CI), or S/D (SI).",
+        "say_to_spell_examples": [
+            {
+                "word": "confidential",
+                "syllables": "con-fi-den-tial",
+                "cue": "Root confident ends in T -> TI"
+            },
+            {
+                "word": "physician",
+                "syllables": "phy-si-cian",
+                "cue": "Root physic ends in C -> CI"
+            }
+        ],
+        "exceptions_note": "Exceptions with SH after syllable 1: marshal, banshee. French CH can also spell /sh/ (chef, machine).",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 23
+    },
+    {
+        "lesson_id": "L2_24",
+        "lesson_number": 24,
+        "rule_codes": [
+            "Rule 23",
+            "Rule 24",
+            "Rule 28"
+        ],
+        "grade_band": "upper",
+        "target_grade": "G4-G5",
+        "title": "AL- and -FUL (One L) & GH Phonograms",
+        "rule_statement": "Al- is a prefix and -ful is a suffix written with one L when added to another syllable. Phonograms ending in GH (AUGH, EIGH, IGH, OUGH) appear only at the end of a base word or before T, and are silent or /f/.",
+        "otis_tip": "Prefix al- (almost, always) and suffix -ful (beautiful, helpful) use one L\u2014unlike full compound words (allspice, fullback). GH phonograms sit at the end of a base word or before T and are usually silent (night, weigh) or /f/ (rough, cough).",
+        "say_to_spell_examples": [
+            {
+                "word": "beautiful",
+                "syllables": "beau-ti-ful",
+                "cue": "Suffix -ful uses one L; beauty Y -> I"
+            },
+            {
+                "word": "rough",
+                "syllables": "rough",
+                "cue": "OUGH at end of base word says /\u016df/"
+            }
+        ],
+        "exceptions_note": "Four two-word phrases stay separate in formal writing: all right, all wrong, all day, all clear.",
+        "dialect_note": "Same across US and UK English.",
+        "sort_order": 24
+    }
+]
 
-# ----------------------------------------------------------------------------
-# THEME: "The Honey Hive" atmosphere (same job as the other UNIVERSE_CSS scenes)
-# ----------------------------------------------------------------------------
-# The shared look (paper panel, Baloo/Nunito type, chunky buttons, cards,
-# metrics, radios, inputs) comes from the app's CUSTOM_CSS. This block only
-# sets the section colours and the background scene.
-_HEX_TILE = (
-    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='100' "
-    "viewBox='0 0 56 100'%3E%3Cpath d='M28 66L0 50L0 16L28 0L56 16L56 50L28 66L28 100' fill='none' "
-    "stroke='rgba(255,220,120,0.16)' stroke-width='2'/%3E%3Cpath d='M28 0L28 34L0 50L0 84L28 100L56 84"
-    "L56 50L28 34' fill='none' stroke='rgba(255,220,120,0.16)' stroke-width='2'/%3E%3C/svg%3E\")"
-)
+FALLBACK_QUESTIONS = [
+    {
+        "question_id": "Q2_0001",
+        "lesson_id": "L2_01",
+        "question_type": "mcq",
+        "prompt": "[Soft vs. Hard C (and Adding K)] Which word is a key example for this lesson?",
+        "options": [
+            "circus",
+            "picnicking",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "circus",
+        "explanation": "C always softens to /s/ when followed by E, I, or Y. Otherwise, C says /k/. Example: 'circus' (C before I = /s/, C before U = /k/).",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0002",
+        "lesson_id": "L2_01",
+        "question_type": "true_false",
+        "prompt": "True or False: 'picnicking' illustrates Soft vs. Hard C (and Adding K).",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'picnicking' \u2014 Add K to keep /k/ before I.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0003",
+        "lesson_id": "L2_01",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'circus'",
+        "options": [],
+        "correct_answer": "circus",
+        "explanation": "Spell 'circus' using the rule: C always softens to /s/ when followed by E, I, or Y. Otherwise, C says /k/.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0004",
+        "lesson_id": "L2_02",
+        "question_type": "mcq",
+        "prompt": "[Soft vs. Hard G] Which word is a key example for this lesson?",
+        "options": [
+            "giant",
+            "gift",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "giant",
+        "explanation": "G may soften to /j/ only when followed by E, I, or Y. Otherwise, G says /g/. Example: 'giant' (G before I = /j/).",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0005",
+        "lesson_id": "L2_02",
+        "question_type": "true_false",
+        "prompt": "True or False: 'gift' illustrates Soft vs. Hard G.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'gift' \u2014 G before I keeps hard /g/.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0006",
+        "lesson_id": "L2_02",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'giant'",
+        "options": [],
+        "correct_answer": "giant",
+        "explanation": "Spell 'giant' using the rule: G may soften to /j/ only when followed by E, I, or Y. Otherwise, G says /g/.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0007",
+        "lesson_id": "L2_03",
+        "question_type": "mcq",
+        "prompt": "[No Endings in I, U, V, or J] Which word is a key example for this lesson?",
+        "options": [
+            "tray",
+            "saw",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "tray",
+        "explanation": "English words do not end in I, U, V, or J. Example: 'tray' (AY at end of word instead of AI).",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0008",
+        "lesson_id": "L2_03",
+        "question_type": "true_false",
+        "prompt": "True or False: 'saw' illustrates No Endings in I, U, V, or J.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'saw' \u2014 AW at end of word instead of AU.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0009",
+        "lesson_id": "L2_03",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'tray'",
+        "options": [],
+        "correct_answer": "tray",
+        "explanation": "Spell 'tray' using the rule: English words do not end in I, U, V, or J.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0010",
+        "lesson_id": "L2_04",
+        "question_type": "mcq",
+        "prompt": "[A, E, O, U at the End of a Syllable] Which word is a key example for this lesson?",
+        "options": [
+            "robot",
+            "dinner",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "robot",
+        "explanation": "A, E, O, U usually say their names at the end of a syllable. Example: 'robot' (O at end of first syllable says /\u014d/).",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0011",
+        "lesson_id": "L2_04",
+        "question_type": "true_false",
+        "prompt": "True or False: 'dinner' illustrates A, E, O, U at the End of a Syllable.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'dinner' \u2014 Split between NN so I is in the middle (/\u012d/).",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0012",
+        "lesson_id": "L2_04",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'robot'",
+        "options": [],
+        "correct_answer": "robot",
+        "explanation": "Spell 'robot' using the rule: A, E, O, U usually say their names at the end of a syllable.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0013",
+        "lesson_id": "L2_05",
+        "question_type": "mcq",
+        "prompt": "[One-Syllable Words Ending in Single Vowel Y] Which word is a key example for this lesson?",
+        "options": [
+            "try",
+            "fly",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "try",
+        "explanation": "When a one-syllable word ends in a single vowel Y, it says /\u012b/. Example: 'try' (Single vowel Y at end of 1-syllable word = /\u012b/).",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0014",
+        "lesson_id": "L2_05",
+        "question_type": "true_false",
+        "prompt": "True or False: 'fly' illustrates One-Syllable Words Ending in Single Vowel Y.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'fly' \u2014 Single vowel Y at end of 1-syllable word = /\u012b/.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0015",
+        "lesson_id": "L2_05",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'try'",
+        "options": [],
+        "correct_answer": "try",
+        "explanation": "Spell 'try' using the rule: When a one-syllable word ends in a single vowel Y, it says /\u012b/.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0016",
+        "lesson_id": "L2_06",
+        "question_type": "mcq",
+        "prompt": "[Spelling /\u0101/ at the End of a Base Word (AY vs. EY)] Which word is a key example for this lesson?",
+        "options": [
+            "dismay",
+            "they",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "dismay",
+        "explanation": "AY usually spells the sound /\u0101/ at the end of a base word. Example: 'dismay' (AY spells /\u0101/ at end of base word).",
+        "rule_note": "G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0017",
+        "lesson_id": "L2_06",
+        "question_type": "true_false",
+        "prompt": "True or False: 'they' illustrates Spelling /\u0101/ at the End of a Base Word (AY vs. EY).",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'they' \u2014 EY spells /\u0101/ in this common word.",
+        "rule_note": "G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0018",
+        "lesson_id": "L2_06",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'dismay'",
+        "options": [],
+        "correct_answer": "dismay",
+        "explanation": "Spell 'dismay' using the rule: AY usually spells the sound /\u0101/ at the end of a base word.",
+        "rule_note": "G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0019",
+        "lesson_id": "L2_07",
+        "question_type": "mcq",
+        "prompt": "[Single A at the End of a Word] Which word is a key example for this lesson?",
+        "options": [
+            "zebra",
+            "panda",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "zebra",
+        "explanation": "When a word ends with the phonogram A, it says /\u00e4/. Example: 'zebra' (Final A says /\u00e4/).",
+        "rule_note": "G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0020",
+        "lesson_id": "L2_07",
+        "question_type": "true_false",
+        "prompt": "True or False: 'panda' illustrates Single A at the End of a Word.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'panda' \u2014 Final A says /\u00e4/.",
+        "rule_note": "G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0021",
+        "lesson_id": "L2_07",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'zebra'",
+        "options": [],
+        "correct_answer": "zebra",
+        "explanation": "Spell 'zebra' using the rule: When a word ends with the phonogram A, it says /\u00e4/.",
+        "rule_note": "G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0022",
+        "lesson_id": "L2_08",
+        "question_type": "mcq",
+        "prompt": "[Q Always Needs U (QU)] Which word is a key example for this lesson?",
+        "options": [
+            "queen",
+            "quit",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "queen",
+        "explanation": "Q always needs a U; therefore, U is not a vowel here. Example: 'queen' (QU says /kw/; EE is the vowel).",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0023",
+        "lesson_id": "L2_08",
+        "question_type": "true_false",
+        "prompt": "True or False: 'quit' illustrates Q Always Needs U (QU).",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'quit' \u2014 QU says /kw/; I is the short vowel.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0024",
+        "lesson_id": "L2_08",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'queen'",
+        "options": [],
+        "correct_answer": "queen",
+        "explanation": "Spell 'queen' using the rule: Q always needs a U; therefore, U is not a vowel here.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0025",
+        "lesson_id": "L2_09",
+        "question_type": "mcq",
+        "prompt": "[Silent Final E \u2014 Job 1: Long Vowel] Which word is a key example for this lesson?",
+        "options": [
+            "cape",
+            "home",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "cape",
+        "explanation": "The vowel says its name because of the E. Example: 'cape' (Silent E makes A say /\u0101/).",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0026",
+        "lesson_id": "L2_09",
+        "question_type": "true_false",
+        "prompt": "True or False: 'home' illustrates Silent Final E \u2014 Job 1: Long Vowel.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'home' \u2014 Silent E makes O say /\u014d/.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0027",
+        "lesson_id": "L2_09",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'cape'",
+        "options": [],
+        "correct_answer": "cape",
+        "explanation": "Spell 'cape' using the rule: The vowel says its name because of the E.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0028",
+        "lesson_id": "L2_10",
+        "question_type": "mcq",
+        "prompt": "[Silent Final E \u2014 Job 2: No V or U at the End] Which word is a key example for this lesson?",
+        "options": [
+            "give",
+            "blue",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "give",
+        "explanation": "English words do not end in V or U. Example: 'give' (Silent E prevents ending in V).",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0029",
+        "lesson_id": "L2_10",
+        "question_type": "true_false",
+        "prompt": "True or False: 'blue' illustrates Silent Final E \u2014 Job 2: No V or U at the End.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'blue' \u2014 Silent E prevents ending in U.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0030",
+        "lesson_id": "L2_10",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'give'",
+        "options": [],
+        "correct_answer": "give",
+        "explanation": "Spell 'give' using the rule: English words do not end in V or U.",
+        "rule_note": "G1-G2 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0031",
+        "lesson_id": "L2_11",
+        "question_type": "mcq",
+        "prompt": "[Silent Final E \u2014 Job 3: Soft C and Soft G] Which word is a key example for this lesson?",
+        "options": [
+            "voice",
+            "cage",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "voice",
+        "explanation": "The C says /s/ and the G says /j/ because of the E. Example: 'voice' (Silent E keeps C soft /s/).",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0032",
+        "lesson_id": "L2_11",
+        "question_type": "true_false",
+        "prompt": "True or False: 'cage' illustrates Silent Final E \u2014 Job 3: Soft C and Soft G.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'cage' \u2014 Silent E makes G say /j/.",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0033",
+        "lesson_id": "L2_11",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'voice'",
+        "options": [],
+        "correct_answer": "voice",
+        "explanation": "Spell 'voice' using the rule: The C says /s/ and the G says /j/ because of the E.",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0034",
+        "lesson_id": "L2_12",
+        "question_type": "mcq",
+        "prompt": "[Silent Final E \u2014 Job 4: Every Syllable Needs a Vowel] Which word is a key example for this lesson?",
+        "options": [
+            "table",
+            "puddle",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "table",
+        "explanation": "Every syllable must have a written vowel. Example: 'table' (Silent E gives the -ble syllable a written vowel).",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0035",
+        "lesson_id": "L2_12",
+        "question_type": "true_false",
+        "prompt": "True or False: 'puddle' illustrates Silent Final E \u2014 Job 4: Every Syllable Needs a Vowel.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'puddle' \u2014 Silent E gives the -dle syllable a written vowel.",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0036",
+        "lesson_id": "L2_12",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'table'",
+        "options": [],
+        "correct_answer": "table",
+        "explanation": "Spell 'table' using the rule: Every syllable must have a written vowel.",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0037",
+        "lesson_id": "L2_13",
+        "question_type": "mcq",
+        "prompt": "[Past Tense -ED Sounds (/\u0115d-d-t/) & Irregulars] Which word is a key example for this lesson?",
+        "options": [
+            "planted",
+            "jumped",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "planted",
+        "explanation": "To make a verb past tense, add -ED unless it is irregular. -ED forms another syllable when the base ends in /d/ or /t/; otherwise it says /d/ or /t/. Example: 'planted' (Base ends in /t/ -> -ED adds syllable /\u0115d/).",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0038",
+        "lesson_id": "L2_13",
+        "question_type": "true_false",
+        "prompt": "True or False: 'jumped' illustrates Past Tense -ED Sounds (/\u0115d-d-t/) & Irregulars.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'jumped' \u2014 Base ends in unvoiced /p/ -> -ED says /t/.",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0039",
+        "lesson_id": "L2_13",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'planted'",
+        "options": [],
+        "correct_answer": "planted",
+        "explanation": "Spell 'planted' using the rule: To make a verb past tense, add -ED unless it is irregular. -ED forms another syllable when the base ends in /d/ or /t/; otherwise it says /d/ or /t/.",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0040",
+        "lesson_id": "L2_14",
+        "question_type": "mcq",
+        "prompt": "[Plurals & 3rd-Person Verbs (-S vs. -ES)] Which word is a key example for this lesson?",
+        "options": [
+            "boxes",
+            "babies",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "boxes",
+        "explanation": "Add -S unless the word hisses or changes, then add -ES (with occasional no-change/irregular nouns and 4 irregular 3rd-person verbs). Example: 'boxes' (Ends in hissing /ks/ -> add -ES).",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0041",
+        "lesson_id": "L2_14",
+        "question_type": "true_false",
+        "prompt": "True or False: 'babies' illustrates Plurals & 3rd-Person Verbs (-S vs. -ES).",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'babies' \u2014 Y changes to I before -ES.",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0042",
+        "lesson_id": "L2_14",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'boxes'",
+        "options": [],
+        "correct_answer": "boxes",
+        "explanation": "Spell 'boxes' using the rule: Add -S unless the word hisses or changes, then add -ES (with occasional no-change/irregular nouns and 4 irregular 3rd-person verbs).",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0043",
+        "lesson_id": "L2_15",
+        "question_type": "mcq",
+        "prompt": "[Short-Vowel Endings (DGE, CK, TCH), Z & F/L/S Doubling] Which word is a key example for this lesson?",
+        "options": [
+            "badge",
+            "zipper",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "badge",
+        "explanation": "DGE and CK follow a single short vowel; TCH follows a single non-long vowel; Z (never S) starts /z/; F, L, S often double after a single vowel at word end. Example: 'badge' (Single short vowel /\u0103/ -> DGE).",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0044",
+        "lesson_id": "L2_15",
+        "question_type": "true_false",
+        "prompt": "True or False: 'zipper' illustrates Short-Vowel Endings (DGE, CK, TCH), Z & F/L/S Doubling.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'zipper' \u2014 Z (never S) spells /z/ at start of base word.",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0045",
+        "lesson_id": "L2_15",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'badge'",
+        "options": [],
+        "correct_answer": "badge",
+        "explanation": "Spell 'badge' using the rule: DGE and CK follow a single short vowel; TCH follows a single non-long vowel; Z (never S) starts /z/; F, L, S often double after a single vowel at word end.",
+        "rule_note": "G2-G3 (lower)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0046",
+        "lesson_id": "L2_16",
+        "question_type": "mcq",
+        "prompt": "[I and Y at the End of a Syllable] Which word is a key example for this lesson?",
+        "options": [
+            "clinic",
+            "violin",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "clinic",
+        "explanation": "I and Y may say /\u012d/ or /\u012b/ at the end of a syllable. Example: 'clinic' (I at end of first syllable = /\u012d/).",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0047",
+        "lesson_id": "L2_16",
+        "question_type": "true_false",
+        "prompt": "True or False: 'violin' illustrates I and Y at the End of a Syllable.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'violin' \u2014 I at end of first syllable = /\u012b/.",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0048",
+        "lesson_id": "L2_16",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'clinic'",
+        "options": [],
+        "correct_answer": "clinic",
+        "explanation": "Spell 'clinic' using the rule: I and Y may say /\u012d/ or /\u012b/ at the end of a syllable.",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0049",
+        "lesson_id": "L2_17",
+        "question_type": "mcq",
+        "prompt": "[Y vs. I Saying /\u0113/ in Multisyllable Words] Which word is a key example for this lesson?",
+        "options": [
+            "radius",
+            "ability",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "radius",
+        "explanation": "Y says /\u0113/ only at the end of a multisyllable base word. I says /\u0113/ at the end of a syllable followed by a vowel and at the end of foreign words. Example: 'radius' (I at syllable end before vowel U = /\u0113/).",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0050",
+        "lesson_id": "L2_17",
+        "question_type": "true_false",
+        "prompt": "True or False: 'ability' illustrates Y vs. I Saying /\u0113/ in Multisyllable Words.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'ability' \u2014 Y at end of multisyllable base = /\u0113/.",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0051",
+        "lesson_id": "L2_17",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'radius'",
+        "options": [],
+        "correct_answer": "radius",
+        "explanation": "Spell 'radius' using the rule: Y says /\u0113/ only at the end of a multisyllable base word. I says /\u0113/ at the end of a syllable followed by a vowel and at the end of foreign words.",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0052",
+        "lesson_id": "L2_18",
+        "question_type": "mcq",
+        "prompt": "[I and O Before Two Consonants] Which word is a key example for this lesson?",
+        "options": [
+            "bold",
+            "pint",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "bold",
+        "explanation": "I and O may say /\u012b/ and /\u014d/ when followed by two consonants. Example: 'bold' (O before LD says /\u014d/).",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0053",
+        "lesson_id": "L2_18",
+        "question_type": "true_false",
+        "prompt": "True or False: 'pint' illustrates I and O Before Two Consonants.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'pint' \u2014 I before NT says /\u012b/.",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0054",
+        "lesson_id": "L2_18",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'bold'",
+        "options": [],
+        "correct_answer": "bold",
+        "explanation": "Spell 'bold' using the rule: I and O may say /\u012b/ and /\u014d/ when followed by two consonants.",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0055",
+        "lesson_id": "L2_19",
+        "question_type": "mcq",
+        "prompt": "[Silent Final E \u2014 Jobs 5\u20139 (Plurals, Length, Voiced TH, Meaning & Unseen)] Which word is a key example for this lesson?",
+        "options": [
+            "breathe",
+            "house",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "breathe",
+        "explanation": "Silent E can prevent singular S words from looking plural (12.5), lengthen tiny words (12.6), voice TH to /TH/ (12.7), clarify meaning/homophones (12.8), or appear for an unseen reason (12.9). Example: 'breathe' (Silent E makes TH voiced /TH/ (vs. noun breath)).",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0056",
+        "lesson_id": "L2_19",
+        "question_type": "true_false",
+        "prompt": "True or False: 'house' illustrates Silent Final E \u2014 Jobs 5\u20139 (Plurals, Length, Voiced TH, Meaning & Unseen).",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'house' \u2014 Silent E keeps singular S word from looking plural.",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0057",
+        "lesson_id": "L2_19",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'breathe'",
+        "options": [],
+        "correct_answer": "breathe",
+        "explanation": "Spell 'breathe' using the rule: Silent E can prevent singular S words from looking plural (12.5), lengthen tiny words (12.6), voice TH to /TH/ (12.7), clarify meaning/homophones (12.8), or appear for an unseen reason (12.9).",
+        "rule_note": "G4 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0058",
+        "lesson_id": "L2_20",
+        "question_type": "mcq",
+        "prompt": "[Adding Suffixes to Silent Final E Words] Which word is a key example for this lesson?",
+        "options": [
+            "noticing",
+            "courageous",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "noticing",
+        "explanation": "Drop the silent final E when adding a vowel suffix only if it is allowed by other spelling rules. Example: 'noticing' (Vowel suffix -ing keeps C before I -> drop E).",
+        "rule_note": "G4-G5 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0059",
+        "lesson_id": "L2_20",
+        "question_type": "true_false",
+        "prompt": "True or False: 'courageous' illustrates Adding Suffixes to Silent Final E Words.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'courageous' \u2014 Keep E before -ous so G stays /j/.",
+        "rule_note": "G4-G5 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0060",
+        "lesson_id": "L2_20",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'noticing'",
+        "options": [],
+        "correct_answer": "noticing",
+        "explanation": "Spell 'noticing' using the rule: Drop the silent final E when adding a vowel suffix only if it is allowed by other spelling rules.",
+        "rule_note": "G4-G5 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0061",
+        "lesson_id": "L2_21",
+        "question_type": "mcq",
+        "prompt": "[Doubling Consonants & Accented Syllables (1V + 1C)] Which word is a key example for this lesson?",
+        "options": [
+            "beginning",
+            "opening",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "beginning",
+        "explanation": "Double the last consonant when adding a vowel suffix to words ending in one vowel followed by one consonant, only if the syllable before the suffix is accented. Example: 'beginning' (Stress on GIN before -ing -> double N).",
+        "rule_note": "G5-G6 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0062",
+        "lesson_id": "L2_21",
+        "question_type": "true_false",
+        "prompt": "True or False: 'opening' illustrates Doubling Consonants & Accented Syllables (1V + 1C).",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'opening' \u2014 Stress on O (not pen) -> single N.",
+        "rule_note": "G5-G6 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0063",
+        "lesson_id": "L2_21",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'beginning'",
+        "options": [],
+        "correct_answer": "beginning",
+        "explanation": "Spell 'beginning' using the rule: Double the last consonant when adding a vowel suffix to words ending in one vowel followed by one consonant, only if the syllable before the suffix is accented.",
+        "rule_note": "G5-G6 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0064",
+        "lesson_id": "L2_22",
+        "question_type": "mcq",
+        "prompt": "[Single Vowel Y + Suffixes & No Double I] Which word is a key example for this lesson?",
+        "options": [
+            "business",
+            "studying",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "business",
+        "explanation": "Single vowel Y changes to I when adding any ending, unless the ending begins with I. Two I's cannot be next to one another in English words. Example: 'business' (Single Y -> I before -ness).",
+        "rule_note": "G4-G5 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0065",
+        "lesson_id": "L2_22",
+        "question_type": "true_false",
+        "prompt": "True or False: 'studying' illustrates Single Vowel Y + Suffixes & No Double I.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'studying' \u2014 Keep Y because -ing starts with I.",
+        "rule_note": "G4-G5 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0066",
+        "lesson_id": "L2_22",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'business'",
+        "options": [],
+        "correct_answer": "business",
+        "explanation": "Spell 'business' using the rule: Single vowel Y changes to I when adding any ending, unless the ending begins with I. Two I's cannot be next to one another in English words.",
+        "rule_note": "G4-G5 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0067",
+        "lesson_id": "L2_23",
+        "question_type": "mcq",
+        "prompt": "[Latin Spellings of /sh/ (TI, CI, SI vs. SH & CH)] Which word is a key example for this lesson?",
+        "options": [
+            "confidential",
+            "physician",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "confidential",
+        "explanation": "TI, CI, and SI are used only at the beginning of any syllable after the first one. SH spells /sh/ at the beginning of a base word, at the end of a syllable, and in -ship (never after syllable 1 except -ship). Example: 'confidential' (Root confident ends in T -> TI).",
+        "rule_note": "G5-G6 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0068",
+        "lesson_id": "L2_23",
+        "question_type": "true_false",
+        "prompt": "True or False: 'physician' illustrates Latin Spellings of /sh/ (TI, CI, SI vs. SH & CH).",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'physician' \u2014 Root physic ends in C -> CI.",
+        "rule_note": "G5-G6 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0069",
+        "lesson_id": "L2_23",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'confidential'",
+        "options": [],
+        "correct_answer": "confidential",
+        "explanation": "Spell 'confidential' using the rule: TI, CI, and SI are used only at the beginning of any syllable after the first one. SH spells /sh/ at the beginning of a base word, at the end of a syllable, and in -ship (never after syllable 1 except -ship).",
+        "rule_note": "G5-G6 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0070",
+        "lesson_id": "L2_24",
+        "question_type": "mcq",
+        "prompt": "[AL- and -FUL (One L) & GH Phonograms] Which word is a key example for this lesson?",
+        "options": [
+            "beautiful",
+            "rough",
+            "unrelated_word",
+            "guess_word"
+        ],
+        "correct_answer": "beautiful",
+        "explanation": "Al- is a prefix and -ful is a suffix written with one L when added to another syllable. Phonograms ending in GH (AUGH, EIGH, IGH, OUGH) appear only at the end of a base word or before T, and are silent or /f/. Example: 'beautiful' (Suffix -ful uses one L; beauty Y -> I).",
+        "rule_note": "G4-G5 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0071",
+        "lesson_id": "L2_24",
+        "question_type": "true_false",
+        "prompt": "True or False: 'rough' illustrates AL- and -FUL (One L) & GH Phonograms.",
+        "options": [
+            "True",
+            "False"
+        ],
+        "correct_answer": "True",
+        "explanation": "True: 'rough' \u2014 OUGH at end of base word says /\u016df/.",
+        "rule_note": "G4-G5 (upper)",
+        "xp_value": 5
+    },
+    {
+        "question_id": "Q2_0072",
+        "lesson_id": "L2_24",
+        "question_type": "fill_blank",
+        "prompt": "Type the spelling of this lesson word: 'beautiful'",
+        "options": [],
+        "correct_answer": "beautiful",
+        "explanation": "Spell 'beautiful' using the rule: Al- is a prefix and -ful is a suffix written with one L when added to another syllable. Phonograms ending in GH (AUGH, EIGH, IGH, OUGH) appear only at the end of a base word or before T, and are silent or /f/.",
+        "rule_note": "G4-G5 (upper)",
+        "xp_value": 5
+    }
+]
 
-SPELLING_UNIVERSE_CSS = (
-    """
-:root { --accent:#b0500a; --accent-light:#c25f10; --accent-dark:#8a3f05; --accent-soft:#fff3dc; --hero-a:#6b3a00; --hero-b:#e08a12; }
-.stApp { background: linear-gradient(180deg, #2e1a05 0%, #6e3f0a 38%, #d58a14 74%, #ffd466 100%) !important; }
-.stApp::before {
-  background:
-    radial-gradient(circle at 96% 12%, #fff2c2 0 32px, rgba(255,242,194,.30) 33px 60px, rgba(255,242,194,.08) 61px 108px, transparent 111px),
-    radial-gradient(2.5px 2.5px at 18% 72%, #ffe58a 0 60%, transparent 100%),
-    radial-gradient(2.5px 2.5px at 38% 82%, #ffe58a 0 60%, transparent 100%),
-    radial-gradient(2.5px 2.5px at 63% 76%, #ffe58a 0 60%, transparent 100%),
-    radial-gradient(2.5px 2.5px at 80% 86%, #ffe58a 0 60%, transparent 100%),
-    """
-    + _HEX_TILE
-    + """ 0 0 / 56px 100px;
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 60%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 0%, #000 60%, transparent 100%);
-}
-.stApp::after {
-  height: 30vh;
-  background:
-    radial-gradient(60% 70% at 15% 108%, #f6b21f 0 98%, transparent 100%),
-    radial-gradient(70% 60% at 60% 110%, #e29a0d 0 98%, transparent 100%),
-    radial-gradient(50% 75% at 100% 108%, #c9800a 0 98%, transparent 100%);
-}
-"""
-)
 
-# Components that belong to this arena only. They reuse the app's colour variables,
-# so they follow the honey palette automatically.
-_ARENA_CSS = """
-<style>
-/* Tabs (the app's global CSS does not style these) */
-[data-baseweb="tab-list"] { gap: .4rem; border-bottom: 2px solid var(--line); }
-button[data-baseweb="tab"] {
-  border-radius: 14px 14px 0 0; padding: .55rem 1rem; background: transparent;
-}
-button[data-baseweb="tab"] p {
-  font-family: 'Baloo 2', cursive !important; font-weight: 700; font-size: 1.05rem !important; color: var(--muted);
-}
-button[data-baseweb="tab"]:hover { background: var(--accent-soft); }
-button[data-baseweb="tab"][aria-selected="true"] { background: var(--accent-soft); }
-button[data-baseweb="tab"][aria-selected="true"] p { color: var(--accent-dark); }
-[data-baseweb="tab-highlight"] { background: var(--accent) !important; height: 4px !important; border-radius: 4px; }
-[data-baseweb="tab-border"] { background: transparent !important; }
-
-/* Spelling answers are typed in the same handwriting face as the writing pad */
-.stTextInput input { font-family: 'Patrick Hand', cursive !important; font-size: 1.3rem !important; letter-spacing: .02em; }
-
-/* Lesson header */
-.sp-title { font-family: 'Baloo 2', cursive; font-weight: 800; font-size: 1.5rem; color: var(--ink); line-height: 1.15; margin: .1rem 0 .4rem; }
-.sp-meta { color: var(--muted); font-size: .94rem; margin-bottom: .6rem; }
-.sp-rule-chip {
-  display: inline-block; background: var(--accent-soft); color: var(--accent-dark); border: 1.5px solid var(--line);
-  border-radius: 999px; font-weight: 800; font-size: .82rem; padding: .1rem .65rem; margin: 0 .3rem .25rem 0;
-}
-.sp-tip {
-  display: flex; gap: .8rem; align-items: flex-start; background: #fffdf7; border: 1.5px solid var(--line);
-  border-radius: 16px; padding: .8rem 1rem; margin: .7rem 0;
-}
-.sp-tip .sp-tip-icon { font-size: 2rem; line-height: 1; }
-.sp-tip .sp-tip-name { font-weight: 800; color: var(--accent-dark); font-size: .9rem; }
-
-/* Say-to-spell tiles */
-.sp-say-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .8rem; margin: .4rem 0 .9rem; }
-.sp-say {
-  background: #fff; border: 1.5px solid var(--line); border-bottom: 5px solid var(--accent);
-  border-radius: 16px; padding: .8rem 1rem; box-shadow: 0 4px 12px rgba(40,34,90,.06);
-}
-.sp-say-word { font-family: 'Baloo 2', cursive; font-weight: 800; font-size: 1.5rem; color: var(--ink); line-height: 1.1; }
-.sp-say-syl { font-family: 'Patrick Hand', cursive; font-size: 1.35rem; color: var(--accent-dark); margin: .15rem 0 .3rem; letter-spacing: .04em; }
-.sp-say-cue { color: var(--muted); font-size: .92rem; line-height: 1.4; }
-
-/* Phonogram sound cards */
-.sp-ph-sym {
-  display: inline-block; min-width: 68px; text-align: center; font-family: 'Baloo 2', cursive; font-weight: 800;
-  font-size: 2.6rem; line-height: 1; color: var(--accent-dark); background: var(--accent-soft);
-  border: 2px solid var(--line); border-radius: 18px; padding: .4rem .9rem .5rem;
-}
-.sp-chip {
-  display: inline-block; background: var(--accent); color: #fff; font-weight: 800; font-size: .92rem;
-  border-radius: 999px; padding: .12rem .65rem; margin: .45rem .25rem 0 0;
-}
-.sp-examples { color: var(--muted); font-size: .92rem; margin-top: .45rem; line-height: 1.4; }
-
-/* Practice results */
-.sp-result { border: 1.5px solid; border-left-width: 6px; border-radius: 16px; padding: .7rem 1rem; margin: .5rem 0; line-height: 1.5; }
-.sp-result.ok  { background: #e3f7ec; border-color: #b9e6cf; border-left-color: #2f9e68; color: #1f6b47; }
-.sp-result.bad { background: #fff0ee; border-color: #f3c9c2; border-left-color: #d6523c; color: #8f2b1b; }
-.sp-result b { color: inherit; }
-.sp-result code { background: rgba(255,255,255,.7); border-radius: 8px; padding: .05rem .4rem; font-weight: 800; }
-.sp-stars { font-size: 1.7rem; letter-spacing: .1em; }
-
-/* Suffix flowchart */
-.sp-flow { display: flex; gap: .9rem; align-items: flex-start; background: #fff; border: 1.5px solid var(--line); border-radius: 16px; padding: .85rem 1rem; margin: .1rem 0 .55rem; }
-.sp-flow-num {
-  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff;
-  font-family: 'Baloo 2', cursive; font-weight: 800; font-size: 1.2rem;
-  background: linear-gradient(135deg, var(--accent-light), var(--accent)); box-shadow: 0 3px 0 var(--accent-dark);
-}
-.sp-flow-text { padding-top: .1rem; }
-</style>
-"""
-
-
-# ----------------------------------------------------------------------------
-# Small helpers
-# ----------------------------------------------------------------------------
-def _md_inline(text) -> str:
-    """Escape text for HTML, then keep simple **bold**, *italic* and `code` from the lesson data."""
-    out = html.escape(str(text or ""), quote=False)
-    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
-    out = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", out)
-    out = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<i>\1</i>", out)
-    return out
-
-
-def _html(markup: str):
-    st.markdown(markup, unsafe_allow_html=True)
-
-
-def _banner(icon: str, title: str, sub: str):
-    _html(
-        f"""
-        <div class="uni-hero">
-          <div class="uni-hero-badge">{icon}</div>
-          <div>
-            <div class="uni-hero-title">{html.escape(title)}</div>
-            <div class="uni-hero-sub">{html.escape(sub)}</div>
-          </div>
-        </div>
-        """
-    )
-
-
-def _step_pill(text: str):
-    _html(f'<div class="step-pill">{html.escape(text)}</div>')
-
-
-def _stars(ratio: float) -> str:
-    n = 3 if ratio >= 0.9 else 2 if ratio >= 0.7 else 1 if ratio >= 0.4 else 0
-    return "⭐" * n + "☆" * (3 - n)
-
-
-# ----------------------------------------------------------------------------
-# Data access
-# ----------------------------------------------------------------------------
 @st.cache_data(ttl=600)
 def fetch_phonograms(_supabase):
     if _supabase is None:
@@ -180,41 +1665,46 @@ def fetch_phonograms(_supabase):
     try:
         res = _supabase.table("phonograms").select("*").order("sort_order").execute()
         return res.data or []
-    except Exception as exc:
-        print(f"[inky] spelling: could not read phonograms: {exc}")
+    except Exception:
         return []
 
 
 @st.cache_data(ttl=600)
 def fetch_spelling_lessons(_supabase, grade_band: str):
-    if _supabase is None:
-        return []
-    try:
-        query = _supabase.table("spelling_lessons").select("*").order("sort_order")
-        if grade_band in ("lower", "upper"):
-            query = query.eq("grade_band", grade_band)
-        res = query.execute()
-        return res.data or []
-    except Exception as exc:
-        print(f"[inky] spelling: could not read lessons: {exc}")
-        return []
+    rows = []
+    if _supabase is not None:
+        try:
+            query = _supabase.table("spelling_lessons").select("*").order("sort_order")
+            if grade_band in ("lower", "upper"):
+                query = query.eq("grade_band", grade_band)
+            res = query.execute()
+            rows = res.data or []
+        except Exception:
+            rows = []
+
+    if not rows:
+        rows = [l for l in FALLBACK_LESSONS if l.get("grade_band") == grade_band]
+    return sorted(rows, key=lambda x: x.get("sort_order", 999))
 
 
 @st.cache_data(ttl=600)
 def fetch_lesson_questions(_supabase, lesson_id: str):
-    if _supabase is None:
-        return []
-    try:
-        res = (
-            _supabase.table("spelling_questions")
-            .select("*")
-            .eq("lesson_id", lesson_id)
-            .execute()
-        )
-        return res.data or []
-    except Exception as exc:
-        print(f"[inky] spelling: could not read questions: {exc}")
-        return []
+    rows = []
+    if _supabase is not None:
+        try:
+            res = (
+                _supabase.table("spelling_questions")
+                .select("*")
+                .eq("lesson_id", lesson_id)
+                .execute()
+            )
+            rows = res.data or []
+        except Exception:
+            rows = []
+
+    if not rows:
+        rows = [q for q in FALLBACK_QUESTIONS if q.get("lesson_id") == lesson_id]
+    return rows
 
 
 def _parse_json_field(value, default):
@@ -222,167 +1712,100 @@ def _parse_json_field(value, default):
         return default
     if isinstance(value, (list, dict)):
         return value
+    text = str(value).strip()
+    if not text:
+        return default
     try:
-        return json.loads(value)
+        return json.loads(text)
     except Exception:
         return default
 
 
-def _award_spelling_xp(supabase, user_id, lesson_id, score, total, xp_earned, award_xp=None,
-                       log_activity=None, lesson_title=""):
-    """Save the best score for a lesson and pay XP only for improvement.
-
-    First attempt: full XP. Later attempts: XP only for the extra questions answered correctly,
-    so retaking a drill cannot be used to farm XP. The best score is never lowered.
-    """
-    best_before, row_exists = 0, False
-    if supabase is not None and user_id:
-        try:
-            res = (
-                supabase.table("spelling_progress").select("best_score,completed")
-                .eq("user_id", user_id).eq("lesson_id", lesson_id).execute()
-            )
-            if res.data:
-                row_exists = True
-                best_before = int(res.data[0].get("best_score") or 0)
-        except Exception as exc:
-            print(f"[inky] spelling: could not read earlier score: {exc}")
-
-    if row_exists:
-        gained = int(round(xp_earned * max(0, score - best_before) / score)) if score > best_before else 0
-    else:
-        gained = xp_earned
-    if gained > 0:
-        if callable(award_xp):
-            award_xp(gained)  # the app's own function: updates session XP and the student's account
-        else:
-            st.session_state["xp"] = st.session_state.get("xp", 0) + gained
-
-    if callable(log_activity):
-        try:
-            log_activity(
-                "quiz", "Spelling & Phonics", lesson_title or str(lesson_id),
-                score_or_grade=f"{score}/{total}", genre_or_skill=str(lesson_id), xp_earned=gained,
-            )
-        except Exception as exc:
-            print(f"[inky] spelling: could not log activity: {exc}")
+def _award_spelling_xp(supabase, user_id: str, lesson_id: str, score: int, total: int, xp_earned: int):
+    if xp_earned > 0:
+        st.session_state["xp"] = st.session_state.get("xp", 0) + xp_earned
 
     if supabase is None or not user_id:
-        return gained
+        return
+
     try:
-        new_best = max(best_before, score)
+        completed = (total > 0) and (score / total >= 0.8)
         supabase.table("spelling_progress").upsert(
             {
                 "user_id": user_id,
                 "lesson_id": lesson_id,
-                "best_score": new_best,
+                "best_score": score,
                 "total_questions": total,
-                "completed": (total > 0) and (new_best / total >= 0.8),
+                "completed": completed,
             },
             on_conflict="user_id,lesson_id",
         ).execute()
     except Exception as exc:
-        print(f"[inky] spelling: could not save progress: {exc}")
-    return gained
+        st.warning(f"Progress saved locally (sync note: {exc})")
 
 
-def _norm(text):
-    """Compare answers fairly: ignore case, spare spaces and curly apostrophes."""
-    t = str(text or "").replace("\u2019", "'").replace("\u2018", "'")
-    return re.sub(r"\s+", " ", t).strip().lower()
-
-
-# ----------------------------------------------------------------------------
-# Phonogram deck
-# ----------------------------------------------------------------------------
 def render_phonogram_explorer(supabase, grade_band: str):
-    st.subheader("🔤 Otis's 74 Basic Phonogram Sound Cards")
+    st.subheader("🔤 Otis's Phonogram Sound Cards")
     st.caption(
-        "Tap any phonogram card to see all of its sounds, sample words, and where it is allowed to appear."
+        "Explore single-letter and multi-letter phonograms, their sounds, and positional clues."
     )
 
     phonograms = fetch_phonograms(supabase)
     if not phonograms:
-        print("[inky] spelling: phonograms table is empty. Import phonograms_starter.csv.")
-        st.info("The sound cards are being got ready. Come back soon!")
+        st.info("Upload `phonograms_74_full.csv` into your Supabase `phonograms` table to load the full phonogram deck.")
         return
 
-    filtered = [p for p in phonograms if p.get("grade_band") in (grade_band, "both")]
+    filtered = [
+        p for p in phonograms
+        if p.get("grade_band") in (grade_band, "both")
+    ]
 
     cols = st.columns(4)
     for idx, ph in enumerate(filtered):
         sounds = _parse_json_field(ph.get("sounds"), [])
         samples = _parse_json_field(ph.get("sample_words"), [])
-        chips = "".join(f'<span class="sp-chip">{html.escape(str(s))}</span>' for s in sounds)
         with cols[idx % 4]:
             with st.container(border=True):
-                _html(
-                    f"""
-                    <div class="sp-ph-sym">{html.escape(str(ph.get('symbol', '')))}</div>
-                    <div>{chips}</div>
-                    <div class="sp-examples">Examples: {html.escape(', '.join(str(s) for s in samples))}</div>
-                    """
-                )
+                st.markdown(f"### `{ph['symbol']}`")
+                st.markdown(f"**Sounds:** {' • '.join(sounds)}")
+                st.caption(f"Examples: {', '.join(samples)}")
                 if ph.get("spelling_aid"):
                     with st.expander("Otis's Spelling Clue"):
                         st.write(ph["spelling_aid"])
 
 
-# ----------------------------------------------------------------------------
-# Lessons and practice
-# ----------------------------------------------------------------------------
-def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None, award_xp=None, log_activity=None):
+def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None):
     lessons = fetch_spelling_lessons(supabase, grade_band)
     if not lessons:
-        print("[inky] spelling: no lessons found. Import spelling_schema.sql and spelling_lessons_starter.csv.")
-        st.info("The spelling lessons are being got ready. Come back soon!")
+        st.info("No lessons available for this grade band.")
         return
 
-    lesson_map = {l["lesson_id"]: l for l in lessons}
-    ids = list(lesson_map)
-    if st.session_state.get("sp_lesson_pick") not in ids:
-        st.session_state.pop("sp_lesson_pick", None)
-    picked_id = st.selectbox(
-        "Choose a Spelling Rule Lesson:", ids, key="sp_lesson_pick",
-        format_func=lambda i: f"Lesson {lesson_map[i]['lesson_number']}: {lesson_map[i]['title']} ({lesson_map[i]['target_grade']})",
-    )
-    lesson = lesson_map[picked_id]
+    st.caption(f"Showing **{len(lessons)}** lessons in this track.")
+
+    lesson_map = {
+        f"Lesson {l['lesson_number']}: {l['title']} ({l['target_grade']})": l
+        for l in lessons
+    }
+    selected_label = st.selectbox("Choose a Spelling Rule Lesson:", list(lesson_map.keys()))
+    lesson = lesson_map[selected_label]
     lesson_id = lesson["lesson_id"]
 
-    # --- STEP 1: RULE CARD & SAY-TO-SPELL ---
-    rules = _parse_json_field(lesson.get("rule_codes"), [])
-    rule_chips = "".join(f'<span class="sp-rule-chip">{html.escape(str(r))}</span>' for r in rules)
     with st.container(border=True):
-        _step_pill("Step 1 • Learn the rule")
-        _html(
-            f"""
-            <div class="sp-title">🦉 {html.escape(str(lesson['title']))}</div>
-            <div class="sp-meta">{rule_chips} &nbsp;Target level: <b>{html.escape(str(lesson['target_grade']))}</b></div>
-            <div class="wagoll-box"><b>The Logic Rule:</b> {_md_inline(lesson['rule_statement'])}</div>
-            <div class="sp-tip">
-              <div class="sp-tip-icon">🦉</div>
-              <div>
-                <div class="sp-tip-name">Otis's Coach Tip</div>
-                <div>{_md_inline(lesson['otis_tip'])}</div>
-              </div>
-            </div>
-            """
-        )
+        rules = _parse_json_field(lesson.get("rule_codes"), [])
+        st.markdown(f"### 🦉 {lesson['title']}")
+        st.caption(f"**Rules Covered:** {', '.join(rules)}  |  **Target Level:** {lesson['target_grade']}")
+        st.info(f"**The Logic Rule:** {lesson['rule_statement']}")
+        st.markdown(f"**Otis's Coach Tip:** {lesson['otis_tip']}")
 
         examples = _parse_json_field(lesson.get("say_to_spell_examples"), [])
         if examples:
             st.markdown("#### 🗣️ Say-to-Spell Breakdown")
-            tiles = "".join(
-                f"""
-                <div class="sp-say">
-                  <div class="sp-say-word">{html.escape(str(ex.get('word', '')))}</div>
-                  <div class="sp-say-syl">{html.escape(str(ex.get('syllables', '')))}</div>
-                  <div class="sp-say-cue">{_md_inline(ex.get('cue', ''))}</div>
-                </div>
-                """
-                for ex in examples
-            )
-            _html(f'<div class="sp-say-grid">{tiles}</div>')
+            ex_cols = st.columns(len(examples))
+            for idx, ex in enumerate(examples):
+                with ex_cols[idx]:
+                    st.markdown(f"**Word:** `{ex.get('word', '')}`")
+                    st.markdown(f"**Syllables:** `{ex.get('syllables', '')}`")
+                    st.caption(ex.get("cue", ""))
 
         col_exc, col_dia = st.columns(2)
         with col_exc:
@@ -394,19 +1817,20 @@ def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None, a
                 with st.expander("🌍 US vs. UK Spelling Note"):
                     st.write(lesson["dialect_note"])
 
-    # --- STEP 2: POST-LESSON PRACTICE DRILL ---
     st.markdown("---")
     st.subheader("🎯 Post-Lesson Practice Drill")
 
     questions = fetch_lesson_questions(supabase, lesson_id)
     if not questions:
-        print(f"[inky] spelling: no questions for lesson {lesson_id}. Add rows in spelling_questions.")
-        st.info("The practice questions for this lesson are on their way. Try another lesson for now!")
+        st.warning("No practice questions linked to this lesson yet.")
         return
 
     quiz_key = f"sp_quiz_{lesson_id}"
     if quiz_key not in st.session_state:
-        st.session_state[quiz_key] = {"submitted": False, "awarded": False, "answers": {}}
+        st.session_state[quiz_key] = {
+            "submitted": False,
+            "answers": {},
+        }
 
     state = st.session_state[quiz_key]
 
@@ -414,145 +1838,85 @@ def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None, a
         for idx, q in enumerate(questions, start=1):
             qid = q["question_id"]
             qtype = q["question_type"]
-            with st.container(border=True):
-                _step_pill(f"Question {idx} of {len(questions)}")
-                st.markdown(f"**{q['prompt']}**")
+            st.markdown(f"**Q{idx}. {q['prompt']}**")
+            if q.get("rule_note"):
+                st.caption(f"Level tag: {q['rule_note']}")
 
-                if qtype in ("mcq", "true_false"):
-                    opts = _parse_json_field(q.get("options"), ["True", "False"])
-                    choice = st.radio(
-                        f"Select answer for Q{idx}:",
-                        opts,
-                        key=f"ans_{qid}",
-                        label_visibility="collapsed",
-                    )
-                    state["answers"][qid] = choice
-                else:
-                    typed = st.text_input(
-                        f"Type your spelling for Q{idx}:",
-                        key=f"ans_{qid}",
-                        placeholder="Type the word carefully...",
-                    )
-                    state["answers"][qid] = typed.strip()
+            if qtype in ("mcq", "true_false"):
+                opts = _parse_json_field(q.get("options"), ["True", "False"])
+                choice = st.radio(
+                    f"Select answer for Q{idx}:",
+                    opts,
+                    key=f"ans_{qid}",
+                    label_visibility="collapsed",
+                )
+                state["answers"][qid] = choice
+            else:
+                typed = st.text_input(
+                    f"Type your spelling for Q{idx}:",
+                    key=f"ans_{qid}",
+                    placeholder="Type the word carefully...",
+                )
+                state["answers"][qid] = typed.strip()
+
+            st.write("")
 
         submitted = st.form_submit_button("✅ Check My Spelling", use_container_width=True)
         if submitted:
             state["submitted"] = True
 
     if state["submitted"]:
-        st.markdown("### 🐝 Your Results")
         score = 0
         xp_total = 0
         for idx, q in enumerate(questions, start=1):
             qid = q["question_id"]
-            user_ans = _norm(state["answers"].get(qid, ""))
-            correct = _norm(q["correct_answer"])
-            explanation = _md_inline(q.get("explanation", ""))
+            user_ans = str(state["answers"].get(qid, "")).strip().lower()
+            correct = str(q["correct_answer"]).strip().lower()
 
             if user_ans == correct:
                 score += 1
                 xp_total += int(q.get("xp_value", 5))
-                _html(
-                    f'<div class="sp-result ok"><b>Q{idx}: Correct!</b> '
-                    f'<code>{html.escape(str(q["correct_answer"]))}</code> — {explanation}</div>'
-                )
+                st.success(f"**Q{idx}: Correct!** (`{q['correct_answer']}`) — {q.get('explanation', '')}")
             else:
-                wrote = html.escape(str(state["answers"].get(qid, "") or "blank"))
-                _html(
-                    f'<div class="sp-result bad"><b>Q{idx}: Not quite.</b> You wrote <code>{wrote}</code> | '
-                    f'Correct spelling: <code>{html.escape(str(q["correct_answer"]))}</code> — {explanation}</div>'
+                st.error(
+                    f"**Q{idx}: Not quite.** You wrote `{state['answers'].get(qid, '') or 'blank'}` | "
+                    f"Correct spelling: **`{q['correct_answer']}`** — {q.get('explanation', '')}"
                 )
 
-        total = len(questions)
-        ratio = score / total if total else 0
-        st.metric("Lesson Score", f"{score} / {total}", f"+{xp_total} XP")
-        _html(
-            f"""
-            <div class="xp-bar-wrap"><div class="xp-bar-fill" style="width:{int(ratio * 100)}%;"></div></div>
-            <div class="sp-stars">{_stars(ratio)}</div>
-            """
-        )
-        if ratio >= 0.8:
-            st.success("Lesson mastered! Pick the next rule whenever you are ready.")
-        else:
-            st.info("Nearly there! Read the rule card again, then press Reset and try once more.")
-
-        # Award once per attempt. Streamlit reruns this block on every click, so without
-        # the flag the same XP would be added again each time the page refreshed.
-        if not state.get("awarded"):
-            gained = _award_spelling_xp(
-                supabase, user_id, lesson_id, score, total, xp_total, award_xp=award_xp,
-                log_activity=log_activity, lesson_title=str(lesson.get("title") or ""),
-            )
-            state["awarded"] = True
-            state["gained"] = gained
-        if state.get("gained") == 0 and xp_total > 0:
-            st.caption("You have already earned XP for this lesson. Beat your best score to earn more!")
+        st.metric("Lesson Score", f"{score} / {len(questions)}", f"+{xp_total} XP")
+        _award_spelling_xp(supabase, user_id, lesson_id, score, len(questions), xp_total)
 
         if st.button("🔄 Reset Practice Drill", key=f"reset_{lesson_id}"):
             del st.session_state[quiz_key]
             st.rerun()
 
 
-# ----------------------------------------------------------------------------
-# Suffix helper
-# ----------------------------------------------------------------------------
-def render_suffix_helper():
-    st.subheader("🧭 Otis's 3-Question Suffix Flowchart (Chapter 10)")
-    st.write("Before adding any suffix to a base word, ask these 3 questions in order:")
-    steps = [
-        "**Does the base word end with a Silent Final E?** → Drop E before a *vowel* suffix **only if** C/G rules allow it (Rule 13).",
-        "**Does it end with 1 Vowel + 1 Consonant (seen and heard)?** → Double the final consonant before a *vowel* suffix **only if** the syllable before the suffix is accented (Rule 14).",
-        "**Does it end with a Single Vowel Y?** → Change Y to I before **any** suffix *unless* the suffix starts with I (Rules 15 & 16).",
-    ]
-    for n, text in enumerate(steps, start=1):
-        _html(
-            f'<div class="sp-flow"><div class="sp-flow-num">{n}</div>'
-            f'<div class="sp-flow-text">{_md_inline(text)}</div></div>'
-        )
-    _html(
-        '<div class="wagoll-box">If the answer to all three questions is <b>NO</b>, just add the suffix directly!</div>'
-    )
+def render_spelling_arena(supabase=None, user_id: str = None):
+    st.title("🐝 Spelling & Phonics Arena")
+    st.caption("Master the 74 phonograms and 30 spelling rules with Otis — no guessing, no random sight-word memorization!")
 
-
-# ----------------------------------------------------------------------------
-# Arena entry point
-# ----------------------------------------------------------------------------
-def render_spelling_arena(supabase=None, user_id: str = None, bubble=None, award_xp=None, log_activity=None):
-    """
-    bubble:   optional render_inky_bubble from app.py, for Inky's welcome message.
-    award_xp: optional award_xp from app.py, so XP is saved to the student's account.
-    """
-    _html(_ARENA_CSS)
-    _banner(
-        "🐝",
-        "Spelling & Phonics Arena",
-        "Master the 74 phonograms and 30 spelling rules with Otis. No guessing, no random sight-word memorization!",
-    )
-    if callable(bubble):
-        bubble("Choose your track, read the rule, then buzz through the practice drill to earn XP!")
-
-    if st.session_state.get("sp_band") not in ("lower", "upper"):
-        st.session_state["sp_band"] = "upper" if str(st.session_state.get("age_band", "")).startswith("Upper") else "lower"
     band_choice = st.radio(
         "Select Grade Level Track:",
         options=["lower", "upper"],
-        key="sp_band",
-        format_func=lambda b: "Lower Primary (Grades 1–3: Foundations)"
-        if b == "lower"
-        else "Upper Primary (Grades 4–6: Multisyllable & Suffix Logic)",
+        format_func=lambda b: "Lower Primary (Grades 1–3: Foundations)" if b == "lower" else "Upper Primary (Grades 4–6: Multisyllable & Suffix Logic)",
         horizontal=True,
     )
 
     tab_lessons, tab_phonograms, tab_suffix_checker = st.tabs(
-        ["📚 Rule Lessons & Practice", "🔤 74 Phonogram Deck", "🧭 Suffix Decision Helper"]
+        ["📚 Rule Lessons & Practice", "🔤 Phonogram Deck", "🧭 Suffix Decision Helper"]
     )
 
     with tab_lessons:
-        render_lesson_and_practice(supabase, band_choice, user_id=user_id, award_xp=award_xp, log_activity=log_activity)
+        render_lesson_and_practice(supabase, band_choice, user_id=user_id)
 
     with tab_phonograms:
         render_phonogram_explorer(supabase, band_choice)
 
     with tab_suffix_checker:
-        render_suffix_helper()
+        st.subheader("🧭 Otis's 3-Question Suffix Flowchart (Chapter 10)")
+        st.write("Before adding any suffix to a base word, ask these 3 questions in order:")
+        with st.container(border=True):
+            st.markdown("1. **Does the base word end with a Silent Final E?** → Drop E before a *vowel* suffix **only if** C/G rules allow it (Rule 13).")
+            st.markdown("2. **Does it end with 1 Vowel + 1 Consonant (seen and heard)?** → Double the final consonant before a *vowel* suffix **only if** the syllable before the suffix is accented (Rule 14).")
+            st.markdown("3. **Does it end with a Single Vowel Y?** → Change Y to I before **any** suffix *unless* the suffix starts with I (Rules 15 & 16).")
+            st.info("If the answer to all three questions is **NO**, just add the suffix directly!")
