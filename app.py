@@ -8,11 +8,9 @@ import math
 import os
 import random
 import re
-import sys, traceback
-
-def ilog(msg):
-    print(msg, file=sys.stderr, flush=True)
+import sys
 import time
+import traceback
 
 from openai import OpenAI
 from PIL import Image
@@ -66,6 +64,12 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+
+def ilog(msg):
+    """Log to stderr, which Streamlit Cloud shows straight away (plain print can be buffered)."""
+    print(msg, file=sys.stderr, flush=True)
+
 
 from reading_section import render_reading_section, READING_UNIVERSE_CSS
 from dictation import dictation_button, join_text
@@ -736,7 +740,8 @@ MAX_TOKENS = {
     "feedback": 320,
     "toolkit": 700,
     "worksheet": 1300,
-    "mark": 4096,
+    "mark": 2500,
+    "next_steps": 900,
     "quiz": 2048,
     "transcribe": 1500,
 }
@@ -871,7 +876,7 @@ def _build_attempt_targets(models=None):
     return targets
 
 
-def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7):
+def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, timeout=None):
     """Try Gemini first, then OpenRouter free models and any other configured providers."""
     targets = _build_attempt_targets(models=models)
     if not targets:
@@ -889,7 +894,7 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7):
                 messages=messages,
                 max_tokens=max_tokens,
                 temperature=temperature,
-                timeout=MODEL_TIMEOUT,
+                timeout=timeout or MODEL_TIMEOUT,
             )
             text = (resp.choices[0].message.content or "").strip()
             if not text:
@@ -898,7 +903,7 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7):
             return text
         except Exception as exc:
             msg = str(exc)
-            errors.append(f"{t['provider']}/{t['model']}: {msg[:110]}")
+            errors.append(f"{t['provider']}/{t['model']}: {msg[:250]}")
             low = msg.lower()
             if "401" in low or "invalid api key" in low or "api_key_invalid" in low:
                 auth_failures += 1
@@ -908,7 +913,7 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7):
         print("[inky] all configured providers rejected their API keys")
         raise RuntimeError("Inky can't reach its helper right now. Please tell your teacher or parent.")
 
-    print("[inky] every configured provider/model failed: " + " || ".join(errors))
+    ilog("[inky] every configured provider/model failed: " + " || ".join(errors))
     raise RuntimeError("Inky is very busy right now. Please try again in a moment.")
 
 
@@ -965,12 +970,13 @@ def call_json(prompt_text, task_key, models=None, temperature=0.55):
             models=models or FREE_TEXT_MODELS,
             max_tokens=MAX_TOKENS[task_key],
             temperature=temperature if attempt == 0 else max(0.1, temperature - 0.3),
+            timeout=90 if task_key == "mark" else None,
         )
         try:
             return parse_json_block(raw)
         except (json.JSONDecodeError, ValueError) as exc:
             last_error = exc
-            print(f"[inky] unreadable JSON (attempt {attempt + 1}): {exc} | start of reply: {raw[:200]!r}")
+            ilog(f"[inky] unreadable JSON (attempt {attempt + 1}): {exc} | start of reply: {raw[:200]!r}")
     raise RuntimeError("Inky got in a muddle. Please press the button again.") from last_error
 
 
@@ -979,6 +985,24 @@ def friendly_error(exc):
     print(f"[inky] error: {exc}")
     text = str(exc)
     return text if text.startswith("Inky") else "Something went wrong. Please try again in a moment."
+
+
+def next_steps_prompt(res, catalog_text, writing_text):
+    """Second, small request: pick lessons for a piece that has already been marked."""
+    return (
+        "A child's writing has already been marked. Choose the lessons that would help most next.\n"
+        f"Strengths: {res.get('strengths', '')}\n"
+        f"Improvements: {res.get('improvements', '')}\n"
+        f"Wish: {res.get('wish', '')}\n"
+        f"Child's writing:\n{str(writing_text)[:1500]}\n\n"
+        "Lessons you may choose from (one per line, id=title):\n"
+        f"{catalog_text}\n\n"
+        # TODO: if next steps look wrong, replace the instruction below with the original
+        # next_lessons instructions from piece_marking_prompt (writing_tutor.py).
+        'Return JSON only, like: {"next_lessons": [{"id": "<lesson id from the list>", '
+        '"why": "<one short sentence about the mistake it fixes>"}]}. '
+        "Choose 2 to 3 lessons. Use ONLY ids from the list above."
+    )
 
 
 # ------------------------------------------------------------------
@@ -1810,7 +1834,6 @@ elif nav == "🏟️ Marking Arena":
             else:
                 with st.spinner("Inky is reading your work carefully..."):
                     try:
-                        lesson_cat_text, lesson_cat_index = catalog_for(age_band, get_db())
                         result = call_json(
                             piece_marking_prompt(
                                 age_band,
@@ -1819,7 +1842,7 @@ elif nav == "🏟️ Marking Arena":
                                 writing_text,
                                 wc=wc,
                                 personal_instruction=personal_instruction(),
-                                lesson_catalog=lesson_cat_text,
+                                lesson_catalog="",
                             ),
                             "mark",
                             temperature=0.3,
@@ -1852,7 +1875,6 @@ elif nav == "🏟️ Marking Arena":
                             result["cap_note"] = cap_note
                             result["genre"] = arena_genre
                             result["subgenre"] = arena_subgenre or rubric_key
-                            result["next_steps"], result["fixes"] = build_next_steps(result, lesson_cat_index, writing_text)
                             result.pop("next_lessons", None)
                             st.session_state["last_marking"] = result
 
@@ -1902,12 +1924,30 @@ elif nav == "🏟️ Marking Arena":
                         ilog(f"[inky] marking failed: {exc}\n{traceback.format_exc()}")
                         st.error("Inky had trouble marking this one. Please try again in a moment.")
                         st.exception(exc)   # temporary: remove once fixed
+
     render_block("arena")
 
     res = st.session_state.get("last_marking")
     if res:
         render_marking_feedback(res, rubric_key, age_band)
-        render_next_steps(res, profile["student_id"], get_db())
+
+        if "next_steps" in res:
+            render_next_steps(res, profile["student_id"], get_db())
+        elif st.button("🧭 Suggest my next steps", key="arena_next_steps_btn", use_container_width=True):
+            with st.spinner("Inky is choosing your next steps..."):
+                try:
+                    cat_text, cat_index = catalog_for(age_band, get_db())
+                    out = call_json(next_steps_prompt(res, cat_text, writing_text), "next_steps", temperature=0.3)
+                    res["next_lessons"] = out.get("next_lessons", []) if isinstance(out, dict) else []
+                    res["next_steps"], res["fixes"] = build_next_steps(res, cat_index, writing_text)
+                    res.pop("next_lessons", None)
+                    st.session_state["last_marking"] = res
+                    st.rerun()
+                except Exception as exc:
+                    ilog(f"[inky] next steps failed: {exc}\n{traceback.format_exc()}")
+                    st.error("Inky couldn't pick next steps just now. Please try again in a moment.")
+                    st.exception(exc)   # temporary: remove once fixed
+
         render_arena_suggestions(
             genre=str(res.get("subgenre") or "").split("::")[0],
             age_band=age_band,
