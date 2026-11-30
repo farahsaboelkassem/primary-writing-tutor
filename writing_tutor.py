@@ -3965,6 +3965,16 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
 
     parts.append(AGE_BAND_GUIDANCE[age_band])
     parts.append("")
+    parts.append(
+        "GROUNDED UPGRADE RULES (STRICT — DO NOT SKIP):\n"
+        "1. Quote or reference the student's actual words/sentences from the submitted draft before giving any vocabulary, phrase, sentence, or structure suggestion. Never invent generic 'good words' or stock phrases that do not connect to what the student just wrote.\n"
+        "2. Every suggested word or phrase must be a direct upgrade of a specific word, phrase, or sentence in the student's draft, matched to:\n"
+        "   - The student's selected genre/subgenre (for example, factual/reporting or persuasive language in Non-Fiction vs. sensory imagery, dialogue, or narrative pacing in Fiction).\n"
+        "   - The student's school stage (`age_band`), keeping upgrades achievable as a stretch from their current level rather than overly advanced words they would not use.\n"
+        "3. Frame `improvements` and `wish` around point-scoring rubric gains (`Wc`, `Wv`, `Wg`, `Ws`, `Ww`): show which exact spot in their draft to revise and how that exact change raises their rubric performance (for example, upgrading a plain verb or vague phrase in a specific sentence, joining two short sentences, or adding a genre-specific detail or connective).\n"
+        "4. In `comments` (`Wc`, `Wv`, `Wg`, `Ws`, `Ww`), cite concrete evidence or exact phrases from the student's text rather than generic praise or generic tips."
+    )
+    parts.append("")
     parts.append("STUDENT WRITING TO MARK:")
     parts.append(text)
     parts.append("")
@@ -4004,7 +4014,6 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
     parts.append("If wellbeing_concern is true, do not mention it in the comments; the app handles it separately.")
     parts.append(SAFETY_RULES)
     return "\n".join(parts)
-
 
 def quiz_prompt(age_band, theme, n=8, previous_words=None):
     previous_words = previous_words or []
