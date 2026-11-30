@@ -8,6 +8,10 @@ import math
 import os
 import random
 import re
+import sys, traceback
+
+def ilog(msg):
+    print(msg, file=sys.stderr, flush=True)
 import time
 
 from openai import OpenAI
@@ -1894,10 +1898,10 @@ elif nav == "🏟️ Marking Arena":
                                     "feedback": summary_fb[:4000],
                                 },
                             )
-                    except Exception as exc:
-                        print(f"[inky] marking failed: {exc}")
+                                       except Exception as exc:
+                        ilog(f"[inky] marking failed: {exc}\n{traceback.format_exc()}")
                         st.error("Inky had trouble marking this one. Please try again in a moment.")
-
+                        st.exception(exc)   # temporary: remove once fixed
     render_block("arena")
 
     res = st.session_state.get("last_marking")
