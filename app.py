@@ -701,8 +701,8 @@ st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 # AI Provider Configuration & Model Routing
 # ------------------------------------------------------------------
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-GEMINI_TEXT_MODEL = "gemini-2.5-flash"
-GEMINI_VISION_MODEL = "gemini-2.5-flash"
+GEMINI_TEXT_MODEL = "gemini-3.5-flash-lite"
+GEMINI_VISION_MODEL = "gemini-3.5-flash-lite"
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 APP_TITLE = "The Writing Adventure"
@@ -739,8 +739,8 @@ MAX_TOKENS = {
     "block_guide": 650,
     "feedback": 320,
     "toolkit": 700,
-    "worksheet": 1300,
-    "mark": 2500,
+    "worksheet": 2048,
+    "mark": 4096,
     "next_steps": 900,
     "quiz": 2048,
     "transcribe": 1500,
