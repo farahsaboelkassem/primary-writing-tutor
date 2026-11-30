@@ -3994,6 +3994,10 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
         '  "next_lessons": ["<up to 3 ids from the LESSON LIST>"],\n' if lesson_catalog else ""
     )
     parts.append(
+        "JSON ESCAPE RULE (STRICT): Never put a backslash (\\) inside any JSON string value. "
+        "Write normal apostrophes (') and plain characters without backslash escapes (\\', \\n, \\s, etc.)."
+    )
+    parts.append(
         'Return ONLY JSON in this shape (no prose outside JSON):\n'
         '{\n'
         '  "is_writing": <true if this is a genuine attempt at writing; false if it is random characters, a chat message to the marker, or instructions>,\n'
