@@ -1898,7 +1898,7 @@ elif nav == "🏟️ Marking Arena":
                                     "feedback": summary_fb[:4000],
                                 },
                             )
-                                       except Exception as exc:
+                    except Exception as exc:
                         ilog(f"[inky] marking failed: {exc}\n{traceback.format_exc()}")
                         st.error("Inky had trouble marking this one. Please try again in a moment.")
                         st.exception(exc)   # temporary: remove once fixed
