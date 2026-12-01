@@ -45,6 +45,7 @@ from writing_tutor import (
     canonical_subgenre,
     get_blocks,
     get_carousel_cards,
+    get_checklist_items,
     get_step_blueprint_and_wagoll,
     piece_marking_prompt,
     quiz_prompt,
@@ -1404,6 +1405,39 @@ def render_rule_carousel(subgenre: str, age_band: str):
             st.rerun()
 
 
+def render_block_checklist(subgenre: str, age_band: str, target_blocks):
+    """Tick-box checklist for one writing step.
+
+    The items come from the checklists in writing_tutor.py (via get_checklist_items).
+    Ticks are kept in session_state so they survive switching genres or tabs.
+    """
+    items = []
+    for block_name in target_blocks:
+        items.extend(get_checklist_items(subgenre, age_band, block_name))
+    if not items:
+        return
+
+    ticks = st.session_state.setdefault("block_ticks", set())
+    st.markdown("**✅ Tick each one as you go:**")
+    for key, label in items:
+        if st.checkbox(label, value=key in ticks, key=f"w_{key}"):
+            ticks.add(key)
+        else:
+            ticks.discard(key)
+
+    done = sum(1 for key, _ in items if key in ticks)
+    if done == len(items):
+        st.markdown(
+            '<div class="checklist-done-msg">🎉 All ticked! This part is ready to check.</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            f'<div class="checklist-progress-msg">{done} of {len(items)} ticked</div>',
+            unsafe_allow_html=True,
+        )
+
+
 # ------------------------------------------------------------------
 # Lesson sections: Language Arts and Grammar & Punctuation
 # The lessons live in language_lessons.py and grammar_lessons.py (same folder as this file).
@@ -1728,6 +1762,9 @@ elif nav == "🥋 The Writing Dojo":
                     ),
                 )
                 draft_parts.append((step_label, part_text))
+
+                # Tick-box checklist for this step (built from writing_tutor.py)
+                render_block_checklist(subgenre, age_band, target_blocks)
 
                 # 4. Block-by-block feedback (screened for safety first)
                 dojo_key = f"dojo_{step_slug}"

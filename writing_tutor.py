@@ -2640,6 +2640,19 @@ def get_checklist(subgenre, age_key, block_name):
     return BLOCK_CHECKLISTS.get(genre_key, {}).get(age_key, {}).get(block_name, ())
 
 
+def get_checklist_items(subgenre, age_band, block_name):
+    """Tick-box items for one block: [(stable_widget_key, label), ...].
+
+    Built from get_checklist(), so editing a genre's checklist text changes
+    what students see with no other change. The key includes the genre, age
+    group and block so ticks stay separate for every genre and grade band.
+    """
+    age_key = age_key_for_band(age_band)
+    items = get_checklist(subgenre, age_key, block_name)
+    base = f"chk|{canonical_subgenre(subgenre)}|{age_key}|{block_name}"
+    return [(f"{base}|{i}", text) for i, text in enumerate(items)]
+
+
 def universal_fiction_blueprint_text():
     """Full Universal Fiction Blueprint kept in AI instructions for WAGOLL and guide generation."""
     arc = "\n".join(f"- {block}: {FICTION_ARC_INFO.get(block, '')}" for block in FICTION_ARC_BLOCKS)
