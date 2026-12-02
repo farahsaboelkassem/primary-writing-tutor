@@ -202,6 +202,60 @@ def progress(game_id, items):
     return done, total
 
 
+# ---------------------------------------------------------------- Supabase + embedded-page helpers
+def supabase_client():
+    """The app's Supabase client (shared by the arena), or one built from st.secrets['supabase']."""
+    client = st.session_state.get("supabase")
+    if client is None:
+        try:
+            if "supabase" in st.secrets:
+                from supabase import create_client
+                sb = st.secrets["supabase"]
+                client = create_client(sb["url"], sb["key"])
+        except Exception:
+            client = None
+    return client
+
+
+def fetch_rows(table, limit=5000):
+    """All rows of a Supabase table, cached for 10 minutes. Raises if Supabase can't be reached (failures aren't cached)."""
+    @st.cache_data(ttl=600, show_spinner=False)
+    def _cached(table_name, row_limit):
+        client = supabase_client()
+        if client is None:
+            raise RuntimeError("Supabase is not configured.")
+        return client.table(table_name).select("*").limit(row_limit).execute().data or []
+
+    return _cached(table, limit)
+
+
+def html_component(name, page_html):
+    """Serve an embedded HTML page as a two-way Streamlit component (it can send results back to Python).
+
+    Returns the component function: result = comp(data=..., height=..., key=..., default=None)
+    """
+    import tempfile
+    from pathlib import Path
+    import streamlit.components.v1 as components
+
+    @st.cache_resource
+    def _declare(comp_name, page):
+        data = page.encode("utf-8")
+        for base in (Path(__file__).parent, Path(tempfile.gettempdir())):
+            try:
+                folder = base / f"_{comp_name}_component"
+                folder.mkdir(exist_ok=True)
+                target = folder / "index.html"
+                if not target.exists() or target.read_bytes() != data:
+                    target.write_bytes(data)
+                return components.declare_component(comp_name, path=str(folder))
+            except OSError:
+                continue
+        raise OSError(f"Could not prepare the {comp_name} component folder.")
+
+    return _declare(name, page_html)
+
+
 # ---------------------------------------------------------------- free-text checks (zero AI)
 def check_sentence(text, min_words=5, must_include=None):
     """Quick, friendly sanity check for a student-written sentence. Returns (ok, message)."""

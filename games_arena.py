@@ -13,9 +13,9 @@ GAMES = [
         "blurb": "Run, jump and power up by answering grammar, spelling and word questions. Beat the boss at the end of each world!",
     },
     {
-        "id": "sentence_smash", "module": "sentence_smash", "func": "render_sentence_smash",
-        "icon": "💥", "title": "Captain Ink: Sentence Smash", "tag": "Sentence power-ups", "accent": "#dc2626",
-        "blurb": "Dr. Yawn trapped a story in a sleepy sentence! Pick a stronger opener, detail and verb to smash it.",
+        "id": "sentence_powerup", "module": "sentence_powerup", "func": "render_sentence_powerup_game",
+        "icon": "⚡", "title": "Power-Up Sentences", "tag": "Sentence power-ups", "accent": "#dc2626",
+        "blurb": "Pip is asleep because the sentences are plain! Tap the power-ups that make each sentence stronger and wake Pip up.",
     },
     {
         "id": "peel_tower", "module": "peel_game", "func": "render_peel_game",
