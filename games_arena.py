@@ -18,9 +18,9 @@ GAMES = [
         "blurb": "Pip is asleep because the sentences are plain! Tap the power-ups that make each sentence stronger and wake Pip up.",
     },
     {
-        "id": "peel_tower", "module": "peel_game", "func": "render_peel_game",
-        "icon": "🏗️", "title": "PEEL Tower Builder", "tag": "Paragraph building", "accent": "#2563eb",
-        "blurb": "Stack Point, Evidence, Explanation and Link in the right order to build a rock-solid paragraph.",
+        "id": "peel_builder", "module": "peel_builder", "func": "render_peel_builder_game",
+        "icon": "🏗️", "title": "PEEL Paragraph Builder", "tag": "Paragraph building", "accent": "#2563eb",
+        "blurb": "Build a strong paragraph one sentence at a time: Point, Evidence, Explanation and Link. Watch out for weak sentences!",
     },
     {
         "id": "shades", "module": "thermometer_game", "func": "render_shades_thermometer",
