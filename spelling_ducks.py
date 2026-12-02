@@ -7,13 +7,15 @@ Usage in your app:
     render_spelling_ducks()                      # all questions (no XP)
     render_spelling_ducks(level="lower")         # only rows marked lower (or all)
 
-CSV columns: category, level, sound (optional), sentence, answer, wrong1, wrong2, wrong3 (optional), hint
+Questions come from the Supabase table "spelling_ducks" first; if that is empty or unreachable the game falls back to
+spelling_ducks.csv (optional). The game page itself lives in spelling_ducks_page.py.
+
+Columns: category, level, sound (optional), sentence, answer, wrong1, wrong2, wrong3 (optional), hint
     sound = the sound being practised, e.g. "shun: tion / sion / cian". It is shown to the student as a clue
     about WHICH sound to listen for, and used to group the words they need to practise.
 """
 import csv
 import json
-import shutil
 import tempfile
 from pathlib import Path
 
@@ -36,43 +38,106 @@ def _find(name):
     )
 
 
-def load_questions(csv_path=None, level=None):
-    """Return (questions, problems). Bad rows are skipped and listed in problems."""
-    csv_path = Path(csv_path) if csv_path else _find("spelling_ducks.csv")
+def _supabase_client():
+    import streamlit as st
+
+    client = st.session_state.get("supabase")
+    if client is None:
+        try:
+            if "supabase" in st.secrets:
+                from supabase import create_client
+                sb = st.secrets["supabase"]
+                client = create_client(sb["url"], sb["key"])
+        except Exception:
+            client = None
+    return client
+
+
+def _fetch_supabase_rows(table):
+    """All rows of the table (cached for 10 minutes). Raises if Supabase can't be reached, so failures aren't cached."""
+    import streamlit as st
+
+    @st.cache_data(ttl=600, show_spinner=False)
+    def _cached(table_name):
+        client = _supabase_client()
+        if client is None:
+            raise RuntimeError("Supabase is not configured.")
+        return client.table(table_name).select("*").limit(5000).execute().data or []
+
+    return _cached(table)
+
+
+def _validate(rows, level, first_row=1):
+    """Turn raw rows (CSV or Supabase) into clean questions. Returns (questions, problems)."""
     questions, problems, seen = [], [], set()
+    for n, row in enumerate(rows, start=first_row):
+        r = {k: ("" if v is None else str(v)).strip() for k, v in row.items() if k}
+        if not all(r.get(k) for k in REQUIRED):
+            problems.append(f"Row {n}: category, sentence, answer, wrong1 and wrong2 are all needed.")
+            continue
+        if "___" not in r["sentence"]:
+            problems.append(f"Row {n}: the sentence needs ___ where the word goes.")
+            continue
+        wrongs = [r.get(k, "") for k in ("wrong1", "wrong2", "wrong3") if r.get(k)]
+        if r["answer"] in wrongs or len(set(wrongs)) != len(wrongs):
+            problems.append(f"Row {n}: the answer and wrong spellings must all be different.")
+            continue
+        key = (r["sentence"], r["answer"])
+        if key in seen:
+            problems.append(f"Row {n}: duplicate of an earlier row.")
+            continue
+        seen.add(key)
+        row_level = (r.get("level") or "all").lower()
+        if level and row_level not in ("all", level.lower()):
+            continue
+        r["level"] = row_level
+        questions.append(r)
+    return questions, problems
+
+
+def _read_csv(csv_path):
     with open(csv_path, newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
         missing = [c for c in REQUIRED if c not in (reader.fieldnames or [])]
         if missing:
             raise ValueError(f"{csv_path} is missing columns: {', '.join(missing)}")
-        for n, row in enumerate(reader, start=2):
-            r = {k: (v or "").strip() for k, v in row.items() if k}
-            if not all(r.get(k) for k in REQUIRED):
-                problems.append(f"Row {n}: category, sentence, answer, wrong1 and wrong2 are all needed.")
-                continue
-            if "___" not in r["sentence"]:
-                problems.append(f"Row {n}: the sentence needs ___ where the word goes.")
-                continue
-            wrongs = [r.get(k, "") for k in ("wrong1", "wrong2", "wrong3") if r.get(k)]
-            if r["answer"] in wrongs or len(set(wrongs)) != len(wrongs):
-                problems.append(f"Row {n}: the answer and wrong spellings must all be different.")
-                continue
-            key = (r["sentence"], r["answer"])
-            if key in seen:
-                problems.append(f"Row {n}: duplicate of an earlier row.")
-                continue
-            seen.add(key)
-            row_level = (r.get("level") or "all").lower()
-            if level and row_level not in ("all", level.lower()):
-                continue
-            r["level"] = row_level
-            questions.append(r)
-    return questions, problems
+        return list(reader)
+
+
+def load_questions(csv_path=None, level=None, table="spelling_ducks"):
+    """Return (questions, problems). Supabase first, then the CSV (or only the CSV if csv_path is given).
+
+    Bad rows are skipped and listed in problems.
+    """
+    if csv_path is None:
+        try:
+            rows = _fetch_supabase_rows(table)
+            if rows:
+                return _validate(rows, level, first_row=1)
+        except Exception:
+            pass  # fall through to the CSV
+    try:
+        path = Path(csv_path) if csv_path else _find("spelling_ducks.csv")
+    except FileNotFoundError:
+        raise FileNotFoundError(
+            f"No questions found. The Supabase table '{table}' is empty or unreachable, "
+            "and spelling_ducks.csv is not in the repo."
+        )
+    return _validate(_read_csv(path), level, first_row=2)
+
+
+def _page_html():
+    """The game page: embedded in spelling_ducks_page.py, or spelling_ducks.html if that file is used instead."""
+    try:
+        from spelling_ducks_page import PAGE_HTML
+        return PAGE_HTML
+    except ImportError:
+        return Path(_find("spelling_ducks.html")).read_text(encoding="utf-8")
 
 
 def build_html(questions, seen_ids=None, rounds=10, html_path=None):
     """Standalone version (data baked into the page). Used as a fallback and for testing."""
-    html = Path(html_path or _find("spelling_ducks.html")).read_text(encoding="utf-8")
+    html = Path(html_path).read_text(encoding="utf-8") if html_path else _page_html()
     payload = json.dumps(
         {"questions": questions, "seen": list(seen_ids or []), "rounds": rounds},
         ensure_ascii=False,
@@ -81,15 +146,15 @@ def build_html(questions, seen_ids=None, rounds=10, html_path=None):
 
 
 def _component_dir():
-    """Copy spelling_ducks.html into a folder Streamlit can serve as a component (single source of truth)."""
-    src = _find("spelling_ducks.html")
+    """Write the game page into a folder Streamlit can serve as a component."""
+    page = _page_html().encode("utf-8")
     for base in (HERE, Path(tempfile.gettempdir())):
         try:
             folder = base / "_spelling_ducks_component"
             folder.mkdir(exist_ok=True)
             dst = folder / "index.html"
-            if not dst.exists() or dst.read_bytes() != src.read_bytes():
-                shutil.copyfile(src, dst)
+            if not dst.exists() or dst.read_bytes() != page:
+                dst.write_bytes(page)
             return folder
         except OSError:
             continue
@@ -132,7 +197,7 @@ def render_spelling_ducks(csv_path=None, level=None,
     try:
         questions, problems = load_questions(csv_path, level)
     except (FileNotFoundError, ValueError) as exc:
-        st.error("Spelling Ducks can't start because its question file isn't set up yet.")
+        st.error("Spelling Ducks can't start because it has no questions yet.")
         st.caption(f"Teacher note: {exc}")
         return
     if problems and show_problems:
@@ -146,7 +211,7 @@ def render_spelling_ducks(csv_path=None, level=None,
     except Exception:  # if the two-way component can't start, the game still plays (just without XP)
         try:
             components.html(build_html(questions, seen_ids, rounds), height=height, scrolling=False)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ImportError) as exc:
             st.error("Spelling Ducks can't start because its game page isn't set up yet.")
             st.caption(f"Teacher note: {exc}")
         return
