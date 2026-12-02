@@ -22,8 +22,23 @@ REQUIRED = ("category", "sentence", "answer", "wrong1", "wrong2")
 XP_PER_WORD = 2  # XP for each word spelled right for the first time in a session
 
 
-def load_questions(csv_path=HERE / "spelling_ducks.csv", level=None):
+def _find(name):
+    """Find one of the game's data files next to this script, in a sub-folder, or in the working folder."""
+    for folder in (HERE, HERE / "spelling_ducks", HERE / "data", HERE / "assets", Path.cwd()):
+        if (folder / name).is_file():
+            return folder / name
+    for found in HERE.rglob(name):  # last resort: anywhere inside the app folder
+        if found.is_file() and "_spelling_ducks_component" not in found.parts:
+            return found
+    raise FileNotFoundError(
+        f"Could not find {name}. Add spelling_ducks.py, spelling_ducks.html and spelling_ducks.csv "
+        f"to the same folder in your repo (looked in {HERE})."
+    )
+
+
+def load_questions(csv_path=None, level=None):
     """Return (questions, problems). Bad rows are skipped and listed in problems."""
+    csv_path = Path(csv_path) if csv_path else _find("spelling_ducks.csv")
     questions, problems, seen = [], [], set()
     with open(csv_path, newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
@@ -55,9 +70,9 @@ def load_questions(csv_path=HERE / "spelling_ducks.csv", level=None):
     return questions, problems
 
 
-def build_html(questions, seen_ids=None, rounds=10, html_path=HERE / "spelling_ducks.html"):
+def build_html(questions, seen_ids=None, rounds=10, html_path=None):
     """Standalone version (data baked into the page). Used as a fallback and for testing."""
-    html = Path(html_path).read_text(encoding="utf-8")
+    html = Path(html_path or _find("spelling_ducks.html")).read_text(encoding="utf-8")
     payload = json.dumps(
         {"questions": questions, "seen": list(seen_ids or []), "rounds": rounds},
         ensure_ascii=False,
@@ -67,7 +82,7 @@ def build_html(questions, seen_ids=None, rounds=10, html_path=HERE / "spelling_d
 
 def _component_dir():
     """Copy spelling_ducks.html into a folder Streamlit can serve as a component (single source of truth)."""
-    src = HERE / "spelling_ducks.html"
+    src = _find("spelling_ducks.html")
     for base in (HERE, Path(tempfile.gettempdir())):
         try:
             folder = base / "_spelling_ducks_component"
@@ -106,7 +121,7 @@ def _handle_result(result, award_xp):
     gc.show_flash()
 
 
-def render_spelling_ducks(csv_path=HERE / "spelling_ducks.csv", level=None,
+def render_spelling_ducks(csv_path=None, level=None,
                           seen_ids=None, rounds=10, height=680, show_problems=True,
                           award_xp=None, log_activity=None):
     import streamlit as st
@@ -114,7 +129,12 @@ def render_spelling_ducks(csv_path=HERE / "spelling_ducks.csv", level=None,
     import game_common as gc
 
     gc.celebrate()
-    questions, problems = load_questions(csv_path, level)
+    try:
+        questions, problems = load_questions(csv_path, level)
+    except (FileNotFoundError, ValueError) as exc:
+        st.error("Spelling Ducks can't start because its question file isn't set up yet.")
+        st.caption(f"Teacher note: {exc}")
+        return
     if problems and show_problems:
         with st.expander(f"{len(problems)} row(s) in the spelling CSV were skipped"):
             st.write("\n".join(f"- {p}" for p in problems))
@@ -124,7 +144,11 @@ def render_spelling_ducks(csv_path=HERE / "spelling_ducks.csv", level=None,
         component = _get_component()
         result = component(data=payload, height=height, key=f"spelling_ducks_{level or 'all'}", default=None)
     except Exception:  # if the two-way component can't start, the game still plays (just without XP)
-        components.html(build_html(questions, seen_ids, rounds), height=height, scrolling=False)
+        try:
+            components.html(build_html(questions, seen_ids, rounds), height=height, scrolling=False)
+        except FileNotFoundError as exc:
+            st.error("Spelling Ducks can't start because its game page isn't set up yet.")
+            st.caption(f"Teacher note: {exc}")
         return
     _handle_result(result, award_xp)
 
