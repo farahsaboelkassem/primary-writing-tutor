@@ -1,16 +1,47 @@
 """The Game Arena: a hub of learning mini-games. Add a new game by adding one entry to GAMES."""
 import html
+import importlib
 
 import streamlit as st
 
+import game_common as gc
 import ink_quest
 
 GAMES = [
     {
-        "id": "ink_quest", "icon": "🦉", "title": "Inky's Ink-Quest", "tag": "Platform adventure",
+        "id": "ink_quest", "icon": "🦉", "title": "Inky's Ink-Quest", "tag": "Platform adventure", "accent": "#6d28d9",
         "blurb": "Run, jump and power up by answering grammar, spelling and word questions. Beat the boss at the end of each world!",
     },
+    {
+        "id": "sentence_smash", "module": "sentence_smash", "func": "render_sentence_smash",
+        "icon": "💥", "title": "Captain Ink: Sentence Smash", "tag": "Sentence power-ups", "accent": "#dc2626",
+        "blurb": "Dr. Yawn trapped a story in a sleepy sentence! Pick a stronger opener, detail and verb to smash it.",
+    },
+    {
+        "id": "peel_tower", "module": "peel_game", "func": "render_peel_game",
+        "icon": "🏗️", "title": "PEEL Tower Builder", "tag": "Paragraph building", "accent": "#2563eb",
+        "blurb": "Stack Point, Evidence, Explanation and Link in the right order to build a rock-solid paragraph.",
+    },
+    {
+        "id": "shades", "module": "thermometer_game", "func": "render_shades_thermometer",
+        "icon": "🌡️", "title": "Ink Thermometer", "tag": "Shades of meaning", "accent": "#f59e0b",
+        "blurb": "Sort words from mildest to strongest, then choose the exact shade that fits the story.",
+    },
+    {
+        "id": "clue_hunter", "module": "clue_hunter", "func": "render_clue_hunter",
+        "icon": "🕵️", "title": "Detective Otis: Clue Hunter", "tag": "Inference & proof", "accent": "#0f766e",
+        "blurb": "Read between the lines to crack the case, then pin the sentence that proves it!",
+    },
+    {
+        "id": "spelling_ducks", "module": "spelling_ducks", "func": "render_spelling_ducks_game",
+        "icon": "🦆", "title": "Spelling Ducks", "tag": "Spelling & sounds", "accent": "#16a34a",
+        "blurb": "Read the sentence and tap the duck with the right spelling. Master tricky sounds like tion, ful and ck, plus homophones!",
+    },
 ]
+
+_ACCENT_RULES = "\n".join(
+    f'.st-key-gamecard_{g["id"]} {{ --accent:{g.get("accent", "#6d28d9")}; }}' for g in GAMES
+)
 
 ARENA_CSS = """
 <style>
@@ -21,8 +52,7 @@ ARENA_CSS = """
 .gc-tag { display:inline-block; background:#efe9ff; color:#3d3499; font-size:.72rem; font-weight:800; border-radius:999px; padding:.05rem .6rem; margin:.15rem 0 .35rem; }
 .gc-blurb { color:#5b5a73; font-size:.95rem; line-height:1.4; min-height:3.6rem; }
 .gc-soon { opacity:.8; }
-</style>
-"""
+""" + _ACCENT_RULES + "\n</style>\n"
 
 
 def _open(game_id):
@@ -33,7 +63,27 @@ def _close():
     st.session_state.pop("games_current", None)
 
 
+def _bridge_supabase(db):
+    """The new games read st.session_state['supabase']; share the app's client if it is one."""
+    if db is not None and hasattr(db, "table") and "supabase" not in st.session_state:
+        st.session_state["supabase"] = db
+
+
+def _render_game(game, db, student_id, age_band, award_xp, log_activity):
+    if game["id"] == "ink_quest":
+        ink_quest.render_ink_quest(db, student_id, age_band, award_xp=award_xp, log_activity=log_activity)
+        return
+    try:
+        render = getattr(importlib.import_module(game["module"]), game["func"])
+    except Exception as exc:  # one broken game must not take down the whole arena
+        st.error("This game can't load right now. Please try another one!")
+        st.caption(f"Teacher note: {type(exc).__name__}: {exc}")
+        return
+    render(age_band=age_band, award_xp=award_xp, student_id=student_id, log_activity=log_activity)
+
+
 def render_games_arena(db, student_id, age_band, bubble=None, award_xp=None, log_activity=None):
+    _bridge_supabase(db)
     current = st.session_state.get("games_current")
     if current not in {g["id"] for g in GAMES}:
         current = None
@@ -61,12 +111,11 @@ def render_games_arena(db, student_id, age_band, bubble=None, award_xp=None, log
                     '<div class="gc-blurb">New challenges are on their way. Check back often!</div></div>',
                     unsafe_allow_html=True,
                 )
-        st.caption(f"You can earn up to {ink_quest.DAILY_GAME_XP} bonus XP from games each day. "
-                   "The lessons are still the best way to build your skills!")
+        st.caption(f"You can earn up to {ink_quest.DAILY_GAME_XP} bonus XP from games each day "
+                   f"(so far today: {gc.xp_earned_today()}). The lessons are still the best way to build your skills!")
         return
 
     st.button("← Back to all games", key="games_back", on_click=_close)
     game = next(g for g in GAMES if g["id"] == current)
     st.markdown(f"### {game['icon']} {html.escape(game['title'])}")
-    if current == "ink_quest":
-        ink_quest.render_ink_quest(db, student_id, age_band, award_xp=award_xp, log_activity=log_activity)
+    _render_game(game, db, student_id, age_band, award_xp, log_activity)
