@@ -1,0 +1,5 @@
+# Save as  .streamlit/config.toml  in the repo root (merge with the file if you already have one).
+# The app's styling is designed for a light page. Without this, a device set to dark mode gets
+# Streamlit's dark widgets (black checkboxes, dark feedback boxes) mixed with our light styling.
+[theme]
+base = "light"
