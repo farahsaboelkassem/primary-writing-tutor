@@ -75,6 +75,7 @@ def ilog(msg):
 from reading_section import render_reading_section, READING_UNIVERSE_CSS
 from dictation import dictation_button, join_text
 from games_arena import render_games_arena
+from writing_madlib import render_madlib
 from lesson_catalog import catalog_for
 from parent_reports import handle_report_links, render_parent_reports
 from next_steps import build_next_steps, render_next_steps
@@ -235,6 +236,16 @@ small, .stCaption, [data-testid="stCaptionContainer"] { color: var(--muted) !imp
 .checklist-done-msg { background: #e3f7ec; color: #1f6b47; }
 .checklist-progress-msg { background: var(--accent-soft); color: var(--accent-dark); }
 .stAlert { border-radius: 16px !important; border-width: 1.5px !important; }
+/* Safety net for devices in dark mode: Streamlit paints alerts (st.info/warning/success/error, e.g. Inky's
+   feedback) with a dark background, but the app forces dark ink text, so the text vanished into a black box.
+   Keep alerts light + readable. (The real fix is base = "light" in .streamlit/config.toml.) */
+@media (prefers-color-scheme: dark) {
+  [data-testid="stAlert"], [data-testid="stAlert"] > div, [data-testid="stAlertContainer"], [data-baseweb="notification"] {
+    background-color: #eef1ff !important; border-color: #c9c4ee !important; color: var(--ink) !important;
+  }
+  [data-testid="stAlert"] p, [data-testid="stAlert"] li, [data-testid="stAlert"] span, [data-testid="stAlert"] strong,
+  [data-testid="stAlert"] [data-testid="stMarkdownContainer"] { color: var(--ink) !important; }
+}
 [data-testid="stToast"] { border-radius: 16px !important; }
 hr { border-color: var(--line) !important; }
 [data-testid="stFileUploaderDropzone"] { border: 2px dashed var(--accent) !important; border-radius: 18px !important; background: var(--accent-soft) !important; }
@@ -1621,184 +1632,212 @@ elif nav == "🥋 The Writing Dojo":
     blocks = get_blocks(subgenre)
     state_prefix = re.sub(r"[^a-zA-Z0-9_]", "_", f"{genre}_{subgenre}")
 
-    # 1. Whole-piece Prompt Generator (at the top before sections)
-    st.markdown("### 💡 Writing Prompt")
-    topic_col, btn_col = st.columns([2.2, 1])
-    with topic_col:
-        user_topic = st.text_input(
-            "Optional topic idea (or leave blank for a surprise!)",
-            placeholder="e.g., school library upgrade, local park clean-up, lost treasure...",
-            key=f"topic_{state_prefix}",
+    # How does the student want to write it? Guided blocks, or a Madlib (templates from Supabase).
+    # Madlibs exist for the genres only, not for the single-skill practice styles.
+    GUIDED_MODE, MADLIB_MODE = "🧱 Guided, block by block", "🎲 Madlib"
+    madlib_ok = not (genre == "Fiction" and fic_category == "Skills")
+    dojo_mode = GUIDED_MODE
+    if madlib_ok:
+        drop_invalid_choice("dojo_mode", [GUIDED_MODE, MADLIB_MODE])
+        dojo_mode = st.radio(
+            "4. How do you want to write it?",
+            [GUIDED_MODE, MADLIB_MODE],
+            horizontal=True,
+            key="dojo_mode",
         )
-    with btn_col:
-        st.markdown("<div style='height:1.75rem;'></div>", unsafe_allow_html=True)
-        gen_prompt_btn = st.button("✨ Generate Writing Prompt", type="primary", use_container_width=True)
 
-    whole_prompt_key = f"whole_prompt_{state_prefix}"
-    if gen_prompt_btn:
-        with st.spinner("Inky is crafting your writing prompt..."):
-            try:
-                idea = call_json(
-                    whole_prompt_idea_prompt(genre, subgenre, age_band, user_topic),
-                    "whole_prompt",
-                    temperature=0.8,
-                )
-                st.session_state[whole_prompt_key] = idea
-                award_xp(5)
-            except Exception as exc:
-                st.error(friendly_error(exc))
-
-    current_idea = st.session_state.get(whole_prompt_key)
-    if current_idea:
-        title = current_idea.get("topic", user_topic.strip() or f"My {clean_subgenre}")
-        writing_prompt_text = current_idea.get("writing_prompt", "")
-        st.markdown(
-            f"""
-            <div class="adventure-card" style="background:#FFFDF7;">
-                <div class="step-pill">Topic: {title}</div>
-                <div style="font-size:1.05rem;font-weight:700;margin-top:0.25rem;">📝 {writing_prompt_text}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    else:
-        title = user_topic.strip() or f"My {clean_subgenre}"
-        writing_prompt_text = f"Write a {clean_subgenre.lower()} about {title}."
-
-    # Group single-line / title blocks into the following content block so token effort stays focused
-    grouped_steps = []
-    idx = 0
-    while idx < len(blocks):
-        b_name = blocks[idx]
-        if b_name in SINGLE_LINE_BLOCKS and idx + 1 < len(blocks):
-            next_b = blocks[idx + 1]
-            short_first = b_name.split(":", 1)[-1].strip()
-            short_second = next_b.split(":", 1)[-1].strip()
-            grouped_steps.append({
-                "label": f"{short_first} & {short_second}",
-                "blocks": [b_name, next_b],
-                "merged": True,
-            })
-            idx += 2
-        else:
-            grouped_steps.append({
-                "label": b_name,
-                "blocks": [b_name],
-                "merged": False,
-            })
-            idx += 1
-
-    # Main 2-column layout: Left = Guided Writing Steps, Right = Genre Rulebook Carousel
-    main_left, main_right = st.columns([2.25, 1.05], gap="large")
-
-    with main_right:
-        render_rule_carousel(subgenre, age_band)
-
-    with main_left:
-        st.markdown("### 🧱 Build Your Piece Step by Step")
-        draft_parts = []
-        for i, step in enumerate(grouped_steps):
-            step_label = step["label"]
-            target_blocks = step["blocks"]
-            is_merged = step["merged"]
-            step_slug = re.sub(r"[^a-zA-Z0-9_]", "_", f"{state_prefix}_step_{i}")
-            guide_key = f"guide_{step_slug}"
-            text_key = f"draft_{step_slug}"
-            fb_key = f"fb_{step_slug}"
-
-            blueprint_explanation, builtin_wagoll = get_step_blueprint_and_wagoll(
-                subgenre, step_label, age_band
+    if dojo_mode == MADLIB_MODE:
+        ml_left, ml_right = st.columns([2.25, 1.05], gap="large")
+        with ml_right:
+            render_rule_carousel(subgenre, age_band)
+        with ml_left:
+            render_madlib(
+                subgenre,
+                age_band,
+                db=get_db(),
+                student_id=profile["student_id"],
+                award_xp=award_xp,
+                on_care=lambda blocked: _log_care(blocked, "Writing Dojo"),
             )
+    else:
+        # 1. Whole-piece Prompt Generator (at the top before sections)
+        st.markdown("### 💡 Writing Prompt")
+        topic_col, btn_col = st.columns([2.2, 1])
+        with topic_col:
+            user_topic = st.text_input(
+                "Optional topic idea (or leave blank for a surprise!)",
+                placeholder="e.g., school library upgrade, local park clean-up, lost treasure...",
+                key=f"topic_{state_prefix}",
+            )
+        with btn_col:
+            st.markdown("<div style='height:1.75rem;'></div>", unsafe_allow_html=True)
+            gen_prompt_btn = st.button("✨ Generate Writing Prompt", type="primary", use_container_width=True)
 
-            with st.container():
-                st.markdown(f'<div class="step-pill">Part {i + 1} • {step_label}</div>', unsafe_allow_html=True)
+        whole_prompt_key = f"whole_prompt_{state_prefix}"
+        if gen_prompt_btn:
+            with st.spinner("Inky is crafting your writing prompt..."):
+                try:
+                    idea = call_json(
+                        whole_prompt_idea_prompt(genre, subgenre, age_band, user_topic),
+                        "whole_prompt",
+                        temperature=0.8,
+                    )
+                    st.session_state[whole_prompt_key] = idea
+                    award_xp(5)
+                except Exception as exc:
+                    st.error(friendly_error(exc))
 
-                # 1. Built-in concise Blueprint Schema explanation + leading question (0 AI tokens)
-                st.markdown(f"🧭 **Blueprint:** {blueprint_explanation}")
+        current_idea = st.session_state.get(whole_prompt_key)
+        if current_idea:
+            title = current_idea.get("topic", user_topic.strip() or f"My {clean_subgenre}")
+            writing_prompt_text = current_idea.get("writing_prompt", "")
+            st.markdown(
+                f"""
+                <div class="adventure-card" style="background:#FFFDF7;">
+                    <div class="step-pill">Topic: {title}</div>
+                    <div style="font-size:1.05rem;font-weight:700;margin-top:0.25rem;">📝 {writing_prompt_text}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        else:
+            title = user_topic.strip() or f"My {clean_subgenre}"
+            writing_prompt_text = f"Write a {clean_subgenre.lower()} about {title}."
 
-                # 2. Built-in WAGOLL example matched to grade level (0 AI tokens)
-                st.markdown(
-                    f'<div class="wagoll-box"><b>🌟 Example WAGOLL ({age_band.split("(")[0].strip()}):</b><br>{builtin_wagoll}</div>',
-                    unsafe_allow_html=True,
+        # Group single-line / title blocks into the following content block so token effort stays focused
+        grouped_steps = []
+        idx = 0
+        while idx < len(blocks):
+            b_name = blocks[idx]
+            if b_name in SINGLE_LINE_BLOCKS and idx + 1 < len(blocks):
+                next_b = blocks[idx + 1]
+                short_first = b_name.split(":", 1)[-1].strip()
+                short_second = next_b.split(":", 1)[-1].strip()
+                grouped_steps.append({
+                    "label": f"{short_first} & {short_second}",
+                    "blocks": [b_name, next_b],
+                    "merged": True,
+                })
+                idx += 2
+            else:
+                grouped_steps.append({
+                    "label": b_name,
+                    "blocks": [b_name],
+                    "merged": False,
+                })
+                idx += 1
+
+        # Main 2-column layout: Left = Guided Writing Steps, Right = Genre Rulebook Carousel
+        main_left, main_right = st.columns([2.25, 1.05], gap="large")
+
+        with main_right:
+            render_rule_carousel(subgenre, age_band)
+
+        with main_left:
+            st.markdown("### 🧱 Build Your Piece Step by Step")
+            draft_parts = []
+            for i, step in enumerate(grouped_steps):
+                step_label = step["label"]
+                target_blocks = step["blocks"]
+                is_merged = step["merged"]
+                step_slug = re.sub(r"[^a-zA-Z0-9_]", "_", f"{state_prefix}_step_{i}")
+                guide_key = f"guide_{step_slug}"
+                text_key = f"draft_{step_slug}"
+                fb_key = f"fb_{step_slug}"
+
+                blueprint_explanation, builtin_wagoll = get_step_blueprint_and_wagoll(
+                    subgenre, step_label, age_band
                 )
 
-                # 3. Extra Help button -> AI-generated vocabulary & key phrases + save to Word Bank
-                if st.button(f"✨ Extra Help: Vocabulary & Key Phrases", key=f"btn_guide_{step_slug}"):
-                    with st.spinner(f"Finding {age_band} vocabulary & key phrases for {step_label}..."):
-                        try:
-                            guide_data = call_json(
-                                block_extra_help_prompt(
-                                    age_band,
-                                    genre,
-                                    subgenre,
-                                    title,
-                                    writing_prompt_text,
-                                    target_blocks,
-                                    step_label,
-                                ),
-                                "block_guide",
-                                temperature=0.65,
-                            )
-                            st.session_state[guide_key] = guide_data
-                            award_xp(5)
-                        except Exception as exc:
-                            st.error(friendly_error(exc))
+                with st.container():
+                    st.markdown(f'<div class="step-pill">Part {i + 1} • {step_label}</div>', unsafe_allow_html=True)
 
-                guide = st.session_state.get(guide_key)
-                if guide:
-                    render_guide_extras(guide, clean_subgenre, title, step_slug, award_xp)
+                    # 1. Built-in concise Blueprint Schema explanation + leading question (0 AI tokens)
+                    st.markdown(f"🧭 **Blueprint:** {blueprint_explanation}")
 
-                spoken = dictation_button(step_slug, show_hint=(i == 0))
-                if spoken:
-                    st.session_state[text_key] = join_text(st.session_state.get(text_key, ""), spoken)
-                part_text = st.text_area(
-                    f"Write your {step_label}:",
-                    key=text_key,
-                    height=135 if is_merged else 120,
-                    placeholder=(
-                        f"Include your opening/title and {step_label.lower()} here..."
-                        if is_merged
-                        else f"Write your {step_label.lower()} here..."
-                    ),
-                )
-                draft_parts.append((step_label, part_text))
+                    # 2. Built-in WAGOLL example matched to grade level (0 AI tokens)
+                    st.markdown(
+                        f'<div class="wagoll-box"><b>🌟 Example WAGOLL ({age_band.split("(")[0].strip()}):</b><br>{builtin_wagoll}</div>',
+                        unsafe_allow_html=True,
+                    )
 
-                # Tick-box checklist for this step (built from writing_tutor.py)
-                render_block_checklist(subgenre, age_band, target_blocks)
+                    # 3. Extra Help button -> AI-generated vocabulary & key phrases + save to Word Bank
+                    if st.button(f"✨ Extra Help: Vocabulary & Key Phrases", key=f"btn_guide_{step_slug}"):
+                        with st.spinner(f"Finding {age_band} vocabulary & key phrases for {step_label}..."):
+                            try:
+                                guide_data = call_json(
+                                    block_extra_help_prompt(
+                                        age_band,
+                                        genre,
+                                        subgenre,
+                                        title,
+                                        writing_prompt_text,
+                                        target_blocks,
+                                        step_label,
+                                    ),
+                                    "block_guide",
+                                    temperature=0.65,
+                                )
+                                st.session_state[guide_key] = guide_data
+                                award_xp(5)
+                            except Exception as exc:
+                                st.error(friendly_error(exc))
 
-                # 4. Block-by-block feedback (screened for safety first)
-                dojo_key = f"dojo_{step_slug}"
-                force_check = take_force(dojo_key)
-                if st.button(f"🦉 Check {step_label}", key=f"btn_fb_{step_slug}") or force_check:
-                    if word_count(part_text) < 4:
-                        st.warning("Write at least one sentence first so Inky can help!")
-                    else:
-                        blocked = blocked_for(dojo_key, part_text)
-                        if blocked:
-                            st.session_state.pop(fb_key, None)
-                            _log_care(blocked, "Writing Dojo")
+                    guide = st.session_state.get(guide_key)
+                    if guide:
+                        render_guide_extras(guide, clean_subgenre, title, step_slug, award_xp)
+
+                    spoken = dictation_button(step_slug, show_hint=(i == 0))
+                    if spoken:
+                        st.session_state[text_key] = join_text(st.session_state.get(text_key, ""), spoken)
+                    part_text = st.text_area(
+                        f"Write your {step_label}:",
+                        key=text_key,
+                        height=135 if is_merged else 120,
+                        placeholder=(
+                            f"Include your opening/title and {step_label.lower()} here..."
+                            if is_merged
+                            else f"Write your {step_label.lower()} here..."
+                        ),
+                    )
+                    draft_parts.append((step_label, part_text))
+
+                    # Tick-box checklist for this step (built from writing_tutor.py)
+                    render_block_checklist(subgenre, age_band, target_blocks)
+
+                    # 4. Block-by-block feedback (screened for safety first)
+                    dojo_key = f"dojo_{step_slug}"
+                    force_check = take_force(dojo_key)
+                    if st.button(f"🦉 Check {step_label}", key=f"btn_fb_{step_slug}") or force_check:
+                        if word_count(part_text) < 4:
+                            st.warning("Write at least one sentence first so Inky can help!")
                         else:
-                            with st.spinner("Inky is reading your section..."):
-                                try:
-                                    fb = call_openrouter(
-                                        [{"role": "user", "content": block_feedback_prompt(
-                                            age_band, subgenre, step_label, part_text, personal_instruction()
-                                        )}],
-                                        max_tokens=MAX_TOKENS["feedback"],
-                                        temperature=0.6,
-                                    )
-                                    st.session_state[fb_key] = fb
-                                    award_xp(10, "🧱 Block Builder")
-                                except Exception as exc:
-                                    print(f"[inky] block feedback failed: {exc}")
-                                    st.error("Inky couldn't read that just now. Please try again in a moment.")
+                            blocked = blocked_for(dojo_key, part_text)
+                            if blocked:
+                                st.session_state.pop(fb_key, None)
+                                _log_care(blocked, "Writing Dojo")
+                            else:
+                                with st.spinner("Inky is reading your section..."):
+                                    try:
+                                        fb = call_openrouter(
+                                            [{"role": "user", "content": block_feedback_prompt(
+                                                age_band, subgenre, step_label, part_text, personal_instruction()
+                                            )}],
+                                            max_tokens=MAX_TOKENS["feedback"],
+                                            temperature=0.6,
+                                        )
+                                        st.session_state[fb_key] = fb
+                                        award_xp(10, "🧱 Block Builder")
+                                    except Exception as exc:
+                                        print(f"[inky] block feedback failed: {exc}")
+                                        st.error("Inky couldn't read that just now. Please try again in a moment.")
 
-                render_block(dojo_key)
-                if st.session_state.get(fb_key):
-                    st.info(st.session_state[fb_key])
+                    render_block(dojo_key)
+                    if st.session_state.get(fb_key):
+                        st.info(st.session_state[fb_key])
 
-    full_draft = "\n\n".join(txt.strip() for _, txt in draft_parts if txt.strip())
-    st.markdown("---")
+        full_draft = "\n\n".join(txt.strip() for _, txt in draft_parts if txt.strip())
+        st.markdown("---")
 
 # ==================================================================
 # VIEW 2: MARKING ARENA (Cambridge 25-Mark Rubric + OCR + Stage 6 Audit)

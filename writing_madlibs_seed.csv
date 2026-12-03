@@ -1,0 +1,443 @@
+world,genre,title,topic,age_band,intro,template,sort_order
+Fiction,Adventure,The Map in the Attic,A mysterious map leads to hidden treasure,All,"Send your hero on a daring journey! Fill in every box, then read the adventure out loud.","# The {{adj1|a mysterious word to describe the map, e.g. crumpled|adjective}} Map
+
+On one {{weather|a kind of weather, e.g. stormy|adjective}} afternoon, {{hero|a hero's name|name}} found an old map hidden in the attic. It showed the way to {{place|an exciting place, e.g. Skull Island|place}}, marked with a big red cross.
+
+""{{shout|something an excited person might shout, e.g. Wow|exclamation}}!"" cried {{hero}}. Grabbing the {{item|something useful to carry, e.g. rope|noun}}, {{hero}} {{verb1|how they set off, e.g. dashed|verb (past tense)}} out of the door and followed the path.
+
+Halfway there, {{danger|something dangerous or scary, e.g. a roaring waterfall|phrase}} blocked the way! {{hero}}'s heart felt {{feeling|a feeling, e.g. wobbly|feeling}}, but there was no turning back. Thinking {{adv|how they thought, e.g. quickly|adverb}}, {{hero}} used the {{item}} to get past.
+
+At last, {{hero}} reached {{place}} and found the treasure. It was the best adventure ever!",1
+Fiction,Adventure,Rescue on the River,Two friends rescue an animal in the jungle,All,"Send your hero on a daring journey! Fill in every box, then read the adventure out loud.","# Rescue on the {{river|a name for the river, e.g. Amazon|name}} River
+
+{{hero|a hero's name|name}} and {{friend|a friend's name|name}} were paddling their {{adj1|a describing word for the canoe, e.g. wobbly|adjective}} canoe through the jungle when they heard a strange cry from the bank: ""{{sound|an animal sound, e.g. Eeek|sound}}!"" A baby {{animal|an animal, e.g. monkey|animal}} was stuck in the mud!
+
+""We must help!"" said {{hero}}. The river was {{adj2|a dangerous describing word, e.g. raging|adjective}} and the current tugged at the canoe. {{friend}} {{verb1|an action, e.g. grabbed|verb (past tense)}} a long {{thing|something long, e.g. branch|noun}} while {{hero}} {{verb2|another action, e.g. leaned|verb (past tense)}} out as far as possible.
+
+With one big pull, the baby {{animal}} was free. It looked at them {{adv|how it looked, e.g. gratefully|adverb}} and {{verb3|what it did next, e.g. scampered|verb (past tense)}} away into the trees.
+
+{{hero}} and {{friend}} grinned. Sometimes the bravest adventures begin with a small cry for help.",2
+Fiction,Fantasy,The Dragon Who Was Afraid,A mighty dragon has a very small fear,All,Step into a world of magic. Choose wonderful words and watch your fantasy come alive.,"# The Dragon Who Was Afraid of {{fear|something small and harmless, e.g. mice|plural noun}}
+
+High in the {{adj1|a describing word for the mountains, e.g. misty|adjective}} mountains of {{place|a magical place, e.g. Embervale|place}} lived a dragon named {{dragon|a dragon's name|name}}. Its scales shimmered {{color|a colour, e.g. emerald|color}} and its wings were as wide as {{big|something very big, e.g. a bus|phrase}}.
+
+But {{dragon}} had a secret: the dragon was terrified of {{fear}}! Whenever {{fear}} came near, {{dragon}} {{verb1|a scared reaction, e.g. trembled|verb (past tense)}} and hid behind a rock.
+
+One day, a young wizard called {{wizard|a wizard's name|name}} arrived with a magic {{item|a magical object, e.g. wand|noun}}. ""I can help you,"" {{verb2|how the wizard spoke, e.g. whispered|verb (past tense)}} the wizard.
+
+Together they faced {{fear}}, and {{dragon}} {{verb3|what the dragon did, e.g. laughed|verb (past tense)}} with joy. From that day on, the bravest dragon in {{place}} was never afraid again.",1
+Fiction,Fantasy,The Door in the Tree,A tiny glowing door opens into a magical kingdom,All,Step into a world of magic. Choose wonderful words and watch your fantasy come alive.,"# The Door in the {{tree|a type of tree, e.g. oak|noun}} Tree
+
+{{hero|a hero's name|name}} was walking home through the {{adj1|a describing word for the wood, e.g. whispering|adjective}} wood when a tiny door appeared in the trunk of an old tree. It glowed {{color|a colour, e.g. silver|color}}.
+
+{{hero}} knocked {{adv1|how they knocked, e.g. nervously|adverb}}. The door creaked open and a fairy called {{fairy|a fairy's name|name}} flew out, carrying a magic {{item|a magical object, e.g. wand|noun}}. ""Our kingdom of {{place|a magical kingdom, e.g. Starlight Glen|place}} needs your help!"" said the fairy.
+
+Inside, everything was {{adj2|a describing word, e.g. sparkling|adjective}}. The flowers {{verb1|something flowers might do, e.g. sang|verb (past tense)}} and the sky was full of floating {{plural|things in the sky, e.g. lanterns|plural noun}}.
+
+With a flick of the {{item}}, {{hero}} broke the spell and saved the kingdom. Then, with a wave, {{hero}} stepped back through the door and went home.",2
+Fiction,Realistic Fiction,The New Kid,A nervous first day at a new school,All,This story could really happen. Pick believable words and feelings to make it feel real.,"# The New Kid
+
+{{hero|the main character's name|name}} stood outside the gates of {{school|a school name|place}} with {{adj1|a describing word, e.g. fluttery|adjective}} butterflies in the tummy. It was the first day at a new school, and everyone looked {{adj2|a describing word, e.g. confident|adjective}}.
+
+""Hello, I'm {{friend|another child's name|name}},"" said a smiling child by the gate. ""Do you want to sit with us?""
+
+{{hero}} felt {{feeling|a feeling, e.g. relieved|feeling}}. At lunch, they talked about {{hobby|something you like doing, e.g. football|noun}}, and soon {{hero}} was laughing {{adv|how they laughed, e.g. loudly|adverb}}.
+
+By the end of the day, the {{adj1}} butterflies had flown away. {{hero}} walked home smiling, already looking forward to tomorrow.",1
+Fiction,Realistic Fiction,Finding Biscuit,The family dog goes missing,All,This story could really happen. Pick believable words and feelings to make it feel real.,"# Finding {{dog|a dog's name, e.g. Biscuit|name}}
+
+When {{hero|the main character's name|name}} got home from school, the garden gate was open and {{dog}}, the family dog, was gone! {{hero}}'s stomach {{verb1|what it did, e.g. dropped|verb (past tense)}}.
+
+{{hero}} ran down {{street|a street name, e.g. Maple Road|place}} calling, ""{{dog}}! Where are you?"" Every neighbour looked {{adj1|a describing word, e.g. puzzled|adjective}}, but nobody had seen the dog.
+
+Then {{hero}} heard a faint {{sound|a sound a dog might make, e.g. whimper|sound}} coming from behind the {{place|a place in town, e.g. bakery|place}}. There was {{dog}}, tangled in {{thing|something a dog could get stuck in, e.g. a bush|phrase}}!
+
+{{hero}} freed {{dog}} {{adv|how carefully, e.g. gently|adverb}} and hugged the dog tight. Walking home, {{hero}} felt {{feeling|a feeling, e.g. thankful|feeling}} and promised to always close the gate.",2
+Fiction,Fables,The Show-Off and the Little One,A boastful animal learns a lesson from a small one,All,Fables are short stories with a lesson. Choose your animals and finish with the moral.,"# The {{adj1|a describing word, e.g. boastful|adjective}} {{animal1|an animal, e.g. peacock|animal}} and the {{animal2|a different animal, e.g. snail|animal}}
+
+Long ago, there was one {{adj1}} {{animal1}} who loved to show off. ""I am the {{superlative|a word ending -est, e.g. fastest|adjective}} creature in the forest!"" it {{verb1|how it spoke, e.g. bragged|verb (past tense)}}.
+
+A little {{animal2}} heard this and said {{adv|how it spoke, e.g. calmly|adverb}}, ""Let us have a race to the old {{place|a place in nature, e.g. waterfall|place}}.""
+
+The {{animal1}} {{verb2|what it did, e.g. laughed|verb (past tense)}} and set off at top speed, but stopped to {{verb3|something silly to do, e.g. nap|verb}} along the way. Meanwhile, the {{animal2}} kept going, step by step, and reached the finish first.
+
+The moral of the story: it is better to be {{good|a good quality, e.g. humble|adjective}} than {{bad|a bad quality, e.g. boastful|adjective}}.",1
+Fiction,Fables,The Busy Ant and the Singing Cricket,One animal works hard while another plays,All,Fables are short stories with a lesson. Choose your animals and finish with the moral.,"# The {{animal1|an animal that works hard, e.g. ant|animal}} and the {{animal2|an animal that plays all day, e.g. cricket|animal}}
+
+All summer, the {{animal1}} worked {{adv1|how it worked, e.g. tirelessly|adverb}}, collecting {{food|something to store for winter, e.g. seeds|food}} for the cold months. The {{animal2}} only played in the {{place|a sunny place, e.g. meadow|place}} and {{verb1|what it did, e.g. sang|verb (past tense)}} all day.
+
+""Why work so hard?"" {{verb2|how it spoke, e.g. giggled|verb (past tense)}} the {{animal2}}. ""Come and play!""
+
+When winter came, snow covered the {{place}}. The {{animal2}} was {{feeling|a feeling, e.g. freezing|feeling}} and hungry. The {{animal1}} saw this and kindly shared some {{food}}.
+
+The moral of the story: it is wise to be {{trait1|a good quality, e.g. prepared|adjective}}, and it is kind to help others when they are {{trait2|a state of need, e.g. hungry|adjective}}.",2
+Fiction,Myths and Legends,How Thunder Began,A giant and a brave girl bring a mighty sound to the world,All,"Long-ago heroes, giants and gods! Pick grand, powerful words for this old tale.","# How {{natural|something in nature, e.g. thunder|noun}} Began
+
+Long ago, when the world was young, a giant named {{giant|a giant's name|name}} lived on top of {{mountain|a mountain's name, e.g. Mount Olympus|place}}. The giant was {{adj1|a describing word, e.g. enormous|adjective}} and carried a magic {{item|a magical object, e.g. drum|noun}}.
+
+Every day, the giant {{verb1|something the giant did, e.g. stomped|verb (past tense)}} across the sky. The people below were {{feeling|a feeling, e.g. lonely|feeling}}, because the world felt empty and silent.
+
+One brave girl called {{hero|a hero's name|name}} climbed the mountain and cried, ""Please help us!"" The giant {{verb2|how the giant reacted, e.g. chuckled|verb (past tense)}} and gave her the {{item}}.
+
+When {{hero}} struck it, a great {{sound|a loud sound, e.g. BOOM|sound}} rolled across the land and {{natural}} appeared for the very first time. And that, the old people say, is how {{natural}} began.",1
+Fiction,Myths and Legends,The Legend of the Sea Monster,A hero is chosen to face a terrible monster,All,"Long-ago heroes, giants and gods! Pick grand, powerful words for this old tale.","# The Legend of {{hero|a hero's name|name}}
+
+In the days of old, in the {{adj1|a describing word for the land, e.g. misty|adjective}} land of {{place|an ancient land, e.g. Atlantis|place}}, there lived a hero named {{hero}}, who was known for being {{trait|a good quality, e.g. fearless|adjective}}.
+
+One year, a terrible monster with {{number|a number, e.g. nine|number}} heads rose from the sea. It {{verb1|something scary it did to the ships, e.g. smashed|verb (past tense)}} the ships and everyone was {{feeling|a feeling, e.g. terrified|feeling}}.
+
+The gods gave {{hero}} a gift: a shining {{item|a magical object, e.g. shield|noun}}. {{hero}} sailed {{adv|how they sailed, e.g. boldly|adverb}} to face the monster and cried, ""{{shout|a brave cry, e.g. For glory|exclamation}}!""
+
+After a mighty battle, the monster sank beneath the waves. To this day, people in {{place}} tell the tale of {{hero}} and the {{item}}.",2
+Fiction,Traditional Tales / Fairy Tales,The Woodcutter and the Three Wishes,A kind woodcutter is granted three wishes,All,Once upon a time... Fill in the boxes to build your own fairy tale.,"# The {{adj1|a describing word, e.g. kind|adjective}} {{job|a fairy-tale job, e.g. woodcutter|noun}} and the Three Wishes
+
+Once upon a time, there lived {{hero|a character's name|name}}, the {{adj1}} {{job}}, in a little house at the edge of the {{place|a fairy-tale place, e.g. enchanted forest|place}}.
+
+One morning, {{hero}} rescued a tiny {{creature|a magical creature, e.g. pixie|animal}} from a trap. ""Thank you!"" it said. ""I will grant you three wishes.""
+
+For the first wish, {{hero}} asked for {{wish1|something to wish for, e.g. a bag of gold|phrase}}. For the second wish, {{hero}} asked for {{wish2|another wish, e.g. a magic horse|phrase}}. But for the third wish, {{hero}} {{verb1|how they thought, e.g. paused|verb (past tense)}} and wished for something {{adj2|a describing word, e.g. wonderful|adjective}}: happiness for everyone in the land.
+
+The {{creature}} smiled, and from that day on, {{hero}} lived happily ever after.",1
+Fiction,Traditional Tales / Fairy Tales,The Princess Who Could Not Laugh,Three travellers try to make a sad princess laugh,All,Once upon a time... Fill in the boxes to build your own fairy tale.,"# The Princess Who Could Not {{verb1|an action, e.g. laugh|verb}}
+
+Once upon a time, in a castle made of {{material|a material, e.g. gold|noun}}, lived Princess {{princess|a princess's name|name}}. She had everything she wanted, but she could never {{verb1}}.
+
+The king announced, ""Whoever can make her {{verb1}} shall win {{prize|a prize, e.g. a chest of jewels|phrase}}!"" Three travellers tried.
+
+The first was the {{adj1|a describing word, e.g. clumsy|adjective}} clown who {{verb2|a funny action, e.g. juggled|verb (past tense)}}. The second was the {{adj2|a describing word, e.g. shy|adjective}} musician who {{verb3|another action, e.g. played the flute|verb phrase (past tense)}}. Neither worked.
+
+Then a small {{animal|an animal, e.g. mouse|animal}} wearing a tiny {{clothing|something to wear, e.g. hat|noun}} did the most {{adj3|a describing word, e.g. silly|adjective}} dance ever, and the princess {{verb4|how she reacted, e.g. giggled|verb (past tense)}} out loud!
+
+And so Princess {{princess}} learned to {{verb1}}, and everyone in the kingdom lived happily ever after.",2
+Fiction,Science Fiction,Message from Planet Zorb,A strange signal calls a space explorer to a new world,All,"Blast off into the future! Choose clever, space-age words for your story.","# Message from Planet {{planet|a made-up planet name, e.g. Zorb|name}}
+
+In the year {{year|a year in the future, e.g. 2350|number}}, space explorer {{hero|a hero's name|name}} was flying the starship {{ship|a name for the starship, e.g. Comet|name}} when the computer began to {{verb1|a computer action, e.g. beep|verb}} {{adv1|how, e.g. wildly|adverb}}.
+
+""A signal is coming from Planet {{planet}},"" said the robot {{robot|a robot's name, e.g. Bolt|name}}. Its eyes glowed {{color|a colour, e.g. green|color}}.
+
+When they landed, the planet looked {{adj1|a describing word, e.g. eerie|adjective}}. Strange {{plural|strange things, e.g. glowing rocks|plural noun}} floated in the air, and one alien, {{adj2|a describing word, e.g. tall|adjective}} and gentle, stepped out and held out the {{item|a gadget or object, e.g. crystal|noun}}.
+
+""We need your help to save our {{thing|something precious to them, e.g. moon|noun}},"" said the alien. {{hero}} smiled. Using clever {{tech|a science or technology word, e.g. engineering|noun}}, {{hero}} saved the day and flew home as a hero.",1
+Fiction,Science Fiction,The Robot Who Wanted to Dream,A cleaning robot longs to know what dreaming feels like,All,"Blast off into the future! Choose clever, space-age words for your story.","# {{robot|a robot's name, e.g. Pixel|name}} the Robot Who Wanted to Dream
+
+In a gleaming city on {{place|a future place, e.g. Mars|place}}, a robot named {{robot}} cleaned the streets every day. It had {{number|a number, e.g. six|number}} arms, and its voice was {{adj1|a describing word, e.g. squeaky|adjective}}.
+
+At night, when the humans slept, {{robot}} wondered what dreaming felt like. ""{{wonder|a question the robot asks, e.g. Why can't I dream|question}}?"" it asked the {{adj2|a describing word, e.g. twinkling|adjective}} stars.
+
+One night, a spark from a broken {{item|a machine, e.g. toaster|noun}} flickered inside {{robot}}'s head. Pictures of {{plural|things it saw in its dream, e.g. flying whales|plural noun}} filled its mind, and it felt {{feeling|a feeling, e.g. amazed|feeling}}.
+
+From then on, {{robot}} cleaned the streets {{adv|how, e.g. cheerfully|adverb}} by day and dreamed beautiful dreams by night.",2
+Fiction,Texts with Dilemmas,The Wallet on the Pavement,Someone finds a wallet and must decide what to do,All,The hero must make a hard choice. Think about what feels right as you fill in the boxes.,"# The Wallet on the Pavement
+
+{{hero|the main character's name|name}} was walking home when something {{adj1|a describing word, e.g. shiny|adjective}} caught their eye: a wallet lying on the {{place|a place, e.g. pavement|place}}. Inside was {{money|an amount of money, e.g. 50 dollars|amount}} and a photo of a smiling {{person|a person, e.g. grandmother|noun}}.
+
+{{hero}} really wanted to buy {{thing|something they want, e.g. new trainers|phrase}}. A voice inside said, ""Keep it! No one will know."" But another voice said, ""It belongs to someone else.""
+
+{{hero}} felt {{feeling1|a feeling, e.g. tempted|feeling}} and {{feeling2|a different feeling, e.g. guilty|feeling}} at the same time. Taking a deep breath, {{hero}} decided to {{choice|what they decided to do, e.g. hand it in at the police station|verb phrase}}.
+
+Walking away, {{hero}} knew the choice had been {{adj2|a describing word, e.g. right|adjective}}, even though it wasn't easy.",1
+Fiction,Texts with Dilemmas,Keeping a Secret,A promise to a friend is put to the test,All,The hero must make a hard choice. Think about what feels right as you fill in the boxes.,"# Keeping a Secret
+
+{{hero|the main character's name|name}} and {{friend|a friend's name|name}} were best friends. One day, {{friend}} whispered a secret: {{secret|a fun, harmless secret, e.g. they are learning to juggle|phrase}}. ""Promise you won't tell anyone!""
+
+""I promise,"" said {{hero}}. But later, another classmate, {{rival|a classmate's name|name}}, asked {{adv|how they asked, e.g. slyly|adverb}}, ""Do you know why {{friend}} is acting {{adj1|a describing word, e.g. strange|adjective}}?""
+
+{{hero}} did not know what to do. If {{hero}} told, {{friend}} would feel {{feeling1|a feeling, e.g. betrayed|feeling}}. If {{hero}} stayed quiet, {{rival}} might feel {{feeling2|a different feeling, e.g. left out|feeling}}.
+
+In the end, {{hero}} {{verb|what they did, e.g. smiled|verb (past tense)}} and said, ""{{answer|a kind, honest reply, e.g. That's for them to tell you|phrase}}."" It wasn't perfect, but it kept the promise and the friendship.",2
+Non-Fiction,Instructional Writing,How to Make Your Own Paper Boat,A simple craft with materials and steps,All,Instructions use bossy verbs and clear order. Fill in the boxes to teach someone how.,"# How to Make Your Own {{thing|something you can make, e.g. paper boat|noun}}
+
+You will need:
+- {{mat1|a first material, e.g. paper|noun}}
+- {{mat2|a second material, e.g. tape|noun}}
+- {{mat3|a third material, e.g. felt-tip pens|noun}}
+
+Follow these steps:
+1. First, {{verb1|an instruction word, e.g. fold|verb}} the {{mat1}} {{adv1|how to do it, e.g. carefully|adverb}}.
+2. Next, {{verb2|another instruction word, e.g. stick|verb}} the {{mat2}} onto it.
+3. Then, {{verb3|another instruction word, e.g. colour|verb}} the {{mat3}} until it is {{adj1|a describing word, e.g. smooth|adjective}}.
+4. Finally, {{verb4|a last instruction word, e.g. test|verb}} your {{thing}} and show a friend.
+
+Top tip: always be {{adj2|a describing word, e.g. patient|adjective}} and keep some spare {{mat1}} ready in case you make a mistake!",1
+Non-Fiction,Instructional Writing,How to Grow Your Own Plant,Growing something from a seed,All,Instructions use bossy verbs and clear order. Fill in the boxes to teach someone how.,"# How to Grow Your Own {{plant|a plant, e.g. sunflower|noun}}
+
+What you need:
+- One {{container|a container, e.g. flowerpot|noun}}
+- Some {{soil|a growing material, e.g. soil|noun}}
+- {{number|a number, e.g. three|number}} {{seed|a kind of seed, plural, e.g. sunflower seeds|plural noun}}
+- A watering can full of {{liquid|a liquid, e.g. water|noun}}
+
+Steps:
+1. Fill the {{container}} with {{soil}} until it is {{adj1|how full it is, e.g. almost full|adjective}}.
+2. Gently {{verb1|an instruction word, e.g. push|verb}} the {{seed}} into the {{soil}}.
+3. {{verb2|an instruction word, e.g. pour|verb}} the {{liquid}} {{adv1|how to do it, e.g. slowly|adverb}} over the top.
+4. Place the {{container}} in the {{place|a spot, e.g. sunny window|place}} and wait.
+
+Remember: be {{adj2|a describing word, e.g. patient|adjective}}! Your {{plant}} will soon pop up and make you feel {{feeling|a feeling, e.g. proud|feeling}}.",2
+Non-Fiction,Non-chronological Report,All About an Animal,A fact file with headings about an animal,All,"A report gives facts, not a story. Pick words that describe things clearly.","# All About the {{animal|an animal you like, e.g. tiger|animal}}
+
+## Introduction
+The {{animal}} is one of the most {{adj1|a describing word, e.g. amazing|adjective}} animals in the world. It belongs to the family of {{family|an animal group, e.g. mammals|plural noun}}.
+
+## Appearance
+The {{animal}} has {{adj2|a describing word, e.g. powerful|adjective}} {{body|body parts, e.g. paws|plural noun}} and {{color|a colour, e.g. orange|color}} fur or skin. It can grow up to {{number|a number, e.g. three|number}} {{unit|a unit, e.g. metres|plural noun}} long.
+
+## Habitat and Diet
+It lives in {{place|where it lives, e.g. the jungle|place}}. Every day, it {{verb1|how it gets food, e.g. hunts|verb (present tense)}} for {{food|its food, e.g. deer|food}}.
+
+## Amazing Fact
+Did you know that the {{animal}} can {{verb2|something amazing it can do, e.g. leap|verb}} {{adv|how, e.g. very high|adverb}}?",1
+Non-Fiction,Non-chronological Report,Discovering a Place,A report about a special place on Earth,All,"A report gives facts, not a story. Pick words that describe things clearly.","# Discovering {{place|a place name with capital letters, e.g. The Sahara Desert|place}}
+
+## What is it?
+{{place}} is one of the most {{adj1|a describing word, e.g. fascinating|adjective}} places on Earth. People often visit it to {{verb1|a reason to visit, e.g. explore|verb}}.
+
+## What can you see?
+Visitors can see {{plural1|things to see, e.g. tall dunes|plural noun}} and {{plural2|more things to see, e.g. rocky cliffs|plural noun}}. The weather is usually {{weather|a describing word for the weather, e.g. scorching|adjective}}.
+
+## Who lives there?
+Many {{animals|animals that live there, e.g. lizards|plural noun}} make their home here. They eat {{food|their food, e.g. insects|food}} and {{verb2|something they do, e.g. hide|verb}} when it is {{adj2|a describing word, e.g. dark|adjective}}.
+
+## Fascinating fact
+There are about {{number|a number, e.g. 500|number}} {{plural3|things living there, e.g. kinds of insects|plural noun}} living in {{place}}!",2
+Non-Fiction,Explanatory,How Does Rain Form?,Explaining the steps of the water cycle,All,An explanation tells how or why something happens. Choose clear words for each step.,"# How Does Rain Form?
+
+Rain is {{adj1|a describing word, e.g. wonderful|adjective}} to watch, but how does it happen?
+
+First, the sun heats the water in {{place|a body of water, e.g. the ocean|place}}. The water {{verb1|how it goes up, e.g. rises|verb (present tense)}} into the sky as invisible vapour.
+
+Next, high in the sky, the air is {{adj2|a cold word, e.g. freezing|adjective}}. This causes the vapour to cool and turn into tiny drops, which join together to make {{adj3|a describing word for clouds, e.g. fluffy|adjective}} clouds.
+
+Then, when the drops get too heavy, they fall as rain. Because of this, {{plural|things that need water, e.g. flowers|plural noun}} get the water they need.
+
+So, rain is nature's way of {{verb2|an -ing word, e.g. sharing|verb ending -ing}} water around the world, and it makes people feel {{feeling|a feeling, e.g. refreshed|feeling}}.",1
+Non-Fiction,Explanatory,Why Do We Have Day and Night?,Explaining how the Earth's spin makes day and night,All,An explanation tells how or why something happens. Choose clear words for each step.,"# Why Do We Have Day and Night?
+
+Have you ever looked up at the {{adj1|a describing word for the night sky, e.g. twinkling|adjective}} stars and wondered why it gets dark? The answer is all about the Earth and the sun.
+
+The Earth is always {{verb1|a movement, e.g. spinning|verb ending -ing}} like a giant {{toy|a toy that spins, e.g. top|noun}}. It takes 24 hours to make one full turn.
+
+Because of this spin, the part of the Earth facing the sun has daytime. The sun's light makes it {{adj2|a describing word for day, e.g. bright|adjective}}.
+
+At the same time, the other side of the Earth is facing away from the sun. As a result, it is night and people {{verb2|what people do at night, e.g. sleep|verb}}.
+
+As the Earth keeps turning, every place gets its turn in the light. That is why every {{adj3|a describing word, e.g. new|adjective}} morning feels like a fresh start!",2
+Non-Fiction,News Report,Fun Day Raises Money,A school fundraiser makes the local news,All,Be a reporter! Fill in the boxes to build a news story with a headline and a quote.,"# {{adj1|an exciting describing word, e.g. Fantastic|adjective}} Fun Day Raises {{money|an amount of money, e.g. 500 dollars|amount}} for {{cause|a good cause, e.g. the animal shelter|phrase}}
+
+By {{reporter|your name|name}}, School Reporter
+
+Pupils at {{school|your school name|place}} {{verb1|what they did, e.g. celebrated|verb (past tense)}} yesterday at the annual Fun Day, which took place on the school {{place|where it happened, e.g. field|place}}. Over {{crowd|a number of people, e.g. 200|number}} people came along to join in.
+
+Children played {{game|games or activities, e.g. egg-and-spoon races|plural noun}}, and visitors enjoyed {{food|food to eat, e.g. pancakes|food}}. The event aimed to raise money to help {{cause}}.
+
+""It was {{adj2|a describing word, e.g. brilliant|adjective}}!"" said {{pupil|a pupil's name|name}}, aged {{age|an age, e.g. nine|number}}. ""I {{verb2|what they did, e.g. laughed|verb (past tense)}} all day.""
+
+Headteacher {{head|the headteacher's name|name}} thanked everyone. ""We are {{adj3|a describing word, e.g. delighted|adjective}} with the total,"" {{verb3|how they said it, e.g. beamed|verb (past tense)}} the headteacher. Another Fun Day is planned for next year.",1
+Non-Fiction,News Report,Storm Hits Town,Wild weather causes trouble overnight,All,Be a reporter! Fill in the boxes to build a news story with a headline and a quote.,"# {{adj1|a dramatic describing word, e.g. Mighty|adjective}} Storm Hits {{town|a town name|place}}
+
+By {{reporter|your name|name}}, News Reporter
+
+Last {{day|a day of the week, e.g. Friday|noun}} night, {{adj2|a describing word, e.g. fierce|adjective}} winds and heavy rain swept through {{town}}. Roads were closed and {{number|a number, e.g. 300|number}} homes lost power.
+
+Residents woke to find {{plural|things damaged, e.g. fallen trees|plural noun}} blocking the streets. Emergency workers {{verb1|what they did, e.g. rushed|verb (past tense)}} to help.
+
+""I have never seen anything so {{adj3|a describing word, e.g. frightening|adjective}},"" said local resident {{person|a person's name|name}}. ""The wind {{verb2|what the wind did, e.g. howled|verb (past tense)}} all night.""
+
+The town council says the clean-up will take {{days|a number, e.g. five|number}} days. Everyone is being {{adj4|a describing word, e.g. patient|adjective}}, and neighbours have been {{verb3|an -ing word, e.g. helping|verb ending -ing}} one another.",2
+Non-Fiction,Diary,A Day at the Beach,A fun day out written as a diary entry,All,A diary is private and personal. Write as 'I' and share how you really feel.,"Dear Diary,
+
+{{day|the day of the week, e.g. Saturday|noun}}, {{date|the date, e.g. 12th March|noun}}
+
+Today was the most {{adj1|a describing word, e.g. exciting|adjective}} day ever! This morning, I woke up {{adv1|how, e.g. quickly|adverb}} because we were going to {{place|a place you visited, e.g. the beach|place}}.
+
+When we arrived, I felt {{feeling1|a feeling, e.g. thrilled|feeling}}. First, I {{verb1|what you did, e.g. raced|verb (past tense)}} to the {{thing|something you saw there, e.g. waves|noun}}. Then I met {{friend|a friend's name|name}} and we {{verb2|something you did together, e.g. built sandcastles|verb phrase (past tense)}} for {{number|a number, e.g. two|number}} hours.
+
+The best part was when {{event|something funny that happened, e.g. a seagull stole my sandwich|phrase}}. I couldn't stop laughing!
+
+Tonight, I feel {{feeling2|a feeling, e.g. happy|feeling}} and tired. I hope tomorrow is just as {{adj2|a describing word, e.g. fun|adjective}}.
+
+Goodnight,
+{{me|your name|name}}",1
+Non-Fiction,Diary,I Did It!,Proud of learning something new,All,A diary is private and personal. Write as 'I' and share how you really feel.,"Dear Diary,
+
+{{day|the day of the week, e.g. Sunday|noun}}, {{date|the date, e.g. 5th June|noun}}
+
+I did it! Today I finally learned to {{skill|a skill, e.g. ride a bike|verb phrase}}. I had been {{feeling1|a feeling, e.g. nervous|feeling}} about it for {{number|a number, e.g. three|number}} days.
+
+At first, I kept {{verb1|a thing that went wrong, e.g. wobbling|verb ending -ing}} and my {{body|a body part, e.g. knees|noun}} felt {{adj1|a describing word, e.g. shaky|adjective}}. {{helper|someone who helped, e.g. Dad|name}} said, ""{{encourage|something kind they said, e.g. You can do it|phrase}}!""
+
+I tried again and again. Then, suddenly, I was doing it {{adv|how, e.g. smoothly|adverb}}! I felt {{feeling2|a feeling, e.g. delighted|feeling}} and super proud.
+
+Tomorrow I want to try something even more {{adj2|a describing word, e.g. challenging|adjective}}.
+
+Goodnight,
+{{me|your name|name}}",2
+Non-Fiction,Friendly Letter,A Letter to a Pen Pal,Telling a faraway friend your news,All,"Write to someone you know well. Keep it warm, chatty and kind.","{{address|your town|place}}
+{{date|today's date, e.g. 3rd May|noun}}
+
+Dear {{friend|your friend's name|name}},
+
+How are you? I hope you are feeling {{adj1|a describing word, e.g. cheerful|adjective}}. I am writing to tell you about {{news|your news, e.g. my school trip|phrase}}.
+
+Last {{day|a day of the week, e.g. Tuesday|noun}}, we went to {{place|a place you went, e.g. the zoo|place}}. It was {{adj2|a describing word, e.g. incredible|adjective}}! I saw {{plural|things you saw, e.g. giant pandas|plural noun}} and ate {{food|food you ate, e.g. ice cream|food}}. I wish you had been there to {{verb1|something to do together, e.g. explore|verb}} with me.
+
+Do you remember when we {{memory|a memory, e.g. built a den|verb phrase (past tense)}}? That made me smile. Please write back soon and tell me what you have been doing.
+
+Best wishes,
+{{me|your name|name}}",1
+Non-Fiction,Friendly Letter,A Thank-You Letter,Thanking someone for a lovely gift,All,"Write to someone you know well. Keep it warm, chatty and kind.","{{date|today's date, e.g. 3rd May|noun}}
+
+Dear {{person|who you are writing to, e.g. Grandma|name}},
+
+Thank you so much for the {{gift|a gift, e.g. board game|noun}}! It was the most {{adj1|a describing word, e.g. thoughtful|adjective}} present I have ever been given. When I opened it, I felt {{feeling|a feeling, e.g. overjoyed|feeling}}.
+
+I have already {{verb1|what you did with it, e.g. used|verb (past tense)}} it {{number|a number, e.g. ten|number}} times. My favourite part is the {{part|a part of the gift, e.g. cards|noun}}, because it is so {{adj2|a describing word, e.g. colourful|adjective}}.
+
+How are you? I hope you are {{adj3|a describing word, e.g. well and happy|adjective}}. We would love to see you at {{event|an event or place, e.g. the summer picnic|phrase}}.
+
+With love,
+{{me|your name|name}}",2
+Non-Fiction,Formal Letter,A Request to the Headteacher,Asking politely for a change at school,All,A formal letter is polite and clear. Choose respectful words for each box.,"{{address|your address or town|place}}
+{{date|today's date, e.g. 3rd May|noun}}
+
+Dear {{title|a formal title and surname, e.g. Mr Brown|name}},
+
+I am writing to ask whether our school could {{request|what you are asking for, e.g. build a reading garden|verb phrase}}.
+
+At the moment, {{problem|a problem, e.g. there is nowhere quiet to read|phrase}}. This makes pupils feel {{feeling|a feeling, e.g. frustrated|feeling}}.
+
+I believe this would be very {{adj1|a positive describing word, e.g. beneficial|adjective}} because {{reason|a reason, e.g. it would help everyone read more|phrase}}.
+
+I would be grateful if you could {{action|a polite action, e.g. consider my request|verb phrase}} and reply {{adv|when, e.g. soon|adverb}}. Thank you for your time.
+
+Yours sincerely,
+{{me|your name|name}}",1
+Non-Fiction,Formal Letter,An Invitation to a Visitor,Inviting an expert to visit your class,All,A formal letter is polite and clear. Choose respectful words for each box.,"{{address|your address or town|place}}
+{{date|today's date, e.g. 3rd May|noun}}
+
+Dear {{title|a formal title and surname, e.g. Ms Patel|name}},
+
+I am writing on behalf of Class {{class|a class name or number, e.g. 5B|name}} to invite you to visit our school. We are learning about {{topic|a topic, e.g. local history|phrase}}, and we think you would be the perfect {{role|a job or role, e.g. guest speaker|noun}}.
+
+The visit could take place on {{day|a day and date, e.g. Friday 5th May|noun}} at {{time|a time, e.g. 10 o'clock|noun}}. We would {{verb1|what you would like to do, e.g. love|verb}} to hear about your {{plural|what they know about, e.g. experiences|plural noun}}.
+
+Our pupils are {{adj1|a describing word, e.g. enthusiastic|adjective}} and will prepare {{number|a number, e.g. ten|number}} questions. Please let us know if you are {{adj2|a describing word, e.g. available|adjective}}.
+
+Thank you for considering our invitation. I look forward to hearing from you {{adv|when, e.g. soon|adverb}}.
+
+Yours sincerely,
+{{me|your name|name}}",2
+Non-Fiction,Personal Recount,My Day Out,"A trip told in order, with time words",All,"Recount something that really happened, in order. Use 'I' and past-tense verbs.","# My {{adj1|a describing word, e.g. unforgettable|adjective}} Day at {{place|a place, e.g. the farm|place}}
+
+Last {{day|a day of the week, e.g. Saturday|noun}}, I went to {{place}} with {{person|who came with you, e.g. my cousin|phrase}}.
+
+First, we {{verb1|what you did first, e.g. fed the goats|verb phrase (past tense)}}. I felt {{feeling1|a feeling, e.g. excited|feeling}} because it was so {{adj2|a describing word, e.g. noisy|adjective}}.
+
+Next, we {{verb2|what you did next, e.g. climbed a hay bale|verb phrase (past tense)}} {{adv|how, e.g. carefully|adverb}}. Then {{event|something unexpected, e.g. it began to rain|phrase}}!
+
+Finally, we {{verb3|the last thing you did, e.g. ate our picnic|verb phrase (past tense)}} and went home. I will always remember the {{thing|the best thing, e.g. baby chicks|noun}}, and I felt {{feeling2|a feeling, e.g. tired but happy|feeling}}.",1
+Non-Fiction,Personal Recount,My Birthday Surprise,A birthday told from start to finish,All,"Recount something that really happened, in order. Use 'I' and past-tense verbs.","# My {{adj1|a describing word, e.g. surprising|adjective}} Birthday
+
+On {{date|a date, e.g. 3rd June|noun}}, it was my {{age|your age with st/nd/rd/th, e.g. 8th|number}} birthday. I woke up feeling {{feeling1|a feeling, e.g. thrilled|feeling}}.
+
+First, I opened my presents. My favourite was the {{gift|a present, e.g. scooter|noun}}.
+
+Later, {{person|someone who came, e.g. my cousin|name}} arrived and we {{verb1|an activity, e.g. played|verb (past tense)}} in the {{place|a place, e.g. garden|place}}. Everyone {{verb2|what everyone did, e.g. cheered|verb (past tense)}} when the {{food|something tasty, e.g. cake|food}} came out.
+
+Suddenly, {{event|a surprise, e.g. a magician appeared|phrase}}! I was {{adj2|a describing word, e.g. astonished|adjective}}.
+
+At the end of the day, I felt {{feeling2|a feeling, e.g. grateful|feeling}}. It was the best birthday ever.",2
+Non-Fiction,Biography,The Life of an Amazing Person,The life story of someone you admire,All,"A biography tells the life of someone else. Use 'he', 'she' or 'they' and past tense.","# The Life of {{person|a person you admire, or make one up|name}}
+
+{{person}} was born in {{place|where they were born|place}} in {{year|a year, e.g. 1950|number}}. As a child, {{person}} was {{adj1|a describing word, e.g. curious|adjective}} and loved to {{verb1|what they loved doing, e.g. build things|verb phrase}}.
+
+Early in life, {{person}} faced a problem: {{problem|a problem, e.g. there were no books at school|phrase}}. Instead of giving up, {{person}} {{verb2|what they did, e.g. worked|verb (past tense)}} {{adv|how, e.g. tirelessly|adverb}}.
+
+{{person}} became famous for {{achievement|an achievement starting with an -ing word, e.g. inventing a new bicycle|verb phrase ending -ing}}. Many people described {{person}} as {{adj2|a describing word, e.g. inspiring|adjective}}.
+
+Today, people remember {{person}} because {{legacy|why they matter, e.g. they helped others|phrase}}. We can learn that {{lesson|a lesson, e.g. hard work pays off|phrase}}.",1
+Non-Fiction,Biography,A Local Hero,The story of a hero in your community,All,"A biography tells the life of someone else. Use 'he', 'she' or 'they' and past tense.","# {{person|a hero from your community, real or invented|name}}: A Local Hero
+
+{{person}} lives in {{place|a town|place}} and works as {{job|a job with a or an, e.g. a firefighter|phrase}}. Everyone who knows {{person}} says they are {{adj1|a describing word, e.g. brave|adjective}}.
+
+Every day, {{person}} starts by {{verb1|an -ing phrase, e.g. checking the equipment|verb phrase ending -ing}}. The hardest part of the job is {{hard|something difficult, e.g. staying calm in danger|verb phrase ending -ing}}, but {{person}} stays {{adj2|a describing word, e.g. determined|adjective}}.
+
+One day, {{person}} {{event|something brave they did, e.g. rescued a kitten|verb phrase (past tense)}}. The people of {{place}} felt {{feeling|a feeling, e.g. grateful|feeling}} and said thank you with {{gift|a gift, e.g. flowers|plural noun}}.
+
+{{person}} shows us that {{lesson|a lesson, e.g. helping others makes the world better|phrase}}.",2
+Non-Fiction,Autobiography,The Story of Me,Your own life story so far,All,An autobiography is YOUR life story. Use 'I' and choose words that sound like you.,"# The Story of Me
+
+My name is {{me|your name|name}} and I was born in {{place|where you were born|place}}. My family says I was a very {{adj1|a describing word, e.g. noisy|adjective}} baby!
+
+When I was little, my favourite thing was {{thing|a favourite thing, e.g. my teddy bear|phrase}}. I remember the day I {{memory|an early memory, e.g. rode a bike|verb phrase (past tense)}}. I felt {{feeling1|a feeling, e.g. proud|feeling}}.
+
+Now I go to {{school|your school|place}}. I am good at {{skill|something you are good at, e.g. drawing|verb ending -ing}}, but I find {{hard|something tricky, e.g. spelling|verb ending -ing}} tricky.
+
+In the future, I want to {{dream|a dream, e.g. become an astronaut|verb phrase}} because it makes me feel {{feeling2|a feeling, e.g. inspired|feeling}}. This is my story, and the best chapters are still to come!",1
+Non-Fiction,Autobiography,The Day I Was Brave,A turning point in your own life,All,An autobiography is YOUR life story. Use 'I' and choose words that sound like you.,"# The Day I Was Brave
+
+Everyone who knows me, {{me|your name|name}}, will tell you that I am usually {{adj1|a describing word, e.g. shy|adjective}}. But one {{time|a time of day, e.g. morning|noun}} in {{place|a place, e.g. the school hall|place}}, something changed.
+
+I was standing in front of {{challenge|something scary, e.g. a huge crowd|phrase}} and my {{body|a body part, e.g. knees|noun}} were {{verb1|what they did, e.g. shaking|verb ending -ing}}. I felt {{feeling1|a feeling, e.g. terrified|feeling}}.
+
+Then I remembered what {{person|who gave advice, e.g. my grandad|phrase}} always told me: ""{{advice|a piece of advice, e.g. Just take one step|phrase}}."" I took a deep breath and {{verb2|what you did, e.g. stepped forward|verb (past tense)}}.
+
+It went {{adv|how it went, e.g. brilliantly|adverb}}! Since that day, I have learned that I can be {{adj2|a describing word, e.g. courageous|adjective}} when it matters.",2
+Non-Fiction,Persuasive Writing,Give Us Longer Playtime!,Persuading the school to lengthen playtime,All,"Persuade your reader! Choose strong, convincing words and finish with a call to action.","# Give Us Longer Playtime!
+
+Do you want pupils who are {{adj1|a positive describing word, e.g. happy|adjective}} and ready to learn? Then listen carefully, because our school needs longer playtime!
+
+Firstly, playtime helps children {{verb1|a benefit, e.g. make friends|verb phrase}}. Secondly, running around keeps our {{body|body parts, e.g. legs|plural noun}} {{adj2|a healthy describing word, e.g. strong|adjective}}. Most importantly, a break makes us feel {{feeling|a feeling, e.g. refreshed|feeling}}, so we {{verb2|what happens in class, e.g. concentrate|verb}} {{adv|how, e.g. better|adverb}} in lessons.
+
+Some people say that playtime is {{negative|a negative idea, e.g. a waste of time|phrase}}. However, they are {{adj3|a describing word, e.g. mistaken|adjective}}: surely happy children are better learners?
+
+So please, {{person|who to persuade, e.g. Mr Smith|name}}, make a change today. Add {{number|a number of minutes, e.g. fifteen|number}} minutes to every playtime. You will be {{adj4|a describing word, e.g. delighted|adjective}} you did!",1
+Non-Fiction,Persuasive Writing,Let's Protect Our Wildlife,Persuading readers to help an animal in danger,All,"Persuade your reader! Choose strong, convincing words and finish with a call to action.","# Let's Protect {{animal|an animal in danger, e.g. sea turtles|plural noun}}!
+
+Imagine a world without {{animal}}. {{adj1|a dramatic describing word, e.g. Terrible|adjective}}, isn't it? That is why we must act now.
+
+First, {{animal}} are in danger because of {{cause|a cause, e.g. plastic pollution|noun}}. Every year, thousands of {{animal}} {{verb1|what happens to them, e.g. get lost|verb}}.
+
+Second, {{animal}} are {{adj2|a describing word, e.g. vital|adjective}} to our planet. They {{verb2|what they do, e.g. keep the sea healthy|verb phrase}}.
+
+You can help! Join our {{event|an event, e.g. beach clean-up|noun}} on {{day|a day, e.g. Saturday|noun}} and bring {{item|something to bring, e.g. a bag|noun}}. Together, we can be {{adj3|a describing word, e.g. unstoppable|adjective}}. Will you be part of the solution?",2
+Non-Fiction,Discussion (Balanced Argument),Should Children Have Homework?,Weighing up both sides of a school debate,All,Look at both sides fairly. Choose words that show different points of view.,"# Should Children Have {{topic|something children might be given, e.g. homework|noun}}?
+
+Many people have {{adj1|a describing word, e.g. strong|adjective}} opinions about this question. Let's look at both sides.
+
+Some people argue that {{topic}} is good because {{reason1|a reason for, e.g. it helps us practise|phrase}}. For example, {{example1|an example, e.g. reading every night improves spelling|phrase}}. As a result, children feel {{feeling1|a positive feeling, e.g. confident|feeling}}.
+
+However, others believe that {{topic}} is not helpful because {{reason2|a reason against, e.g. children get tired|phrase}}. For instance, {{example2|an example, e.g. there is less time to play|phrase}}. This can make children feel {{feeling2|a negative feeling, e.g. stressed|feeling}}.
+
+In conclusion, there are strong points on both sides. In my opinion, the best solution is {{solution|a balanced idea, e.g. a little each week|phrase}}, because everyone should be {{adj2|a describing word, e.g. happy|adjective}}.",1
+Non-Fiction,Discussion (Balanced Argument),Should Animals Visit School?,Looking at the good and bad of classroom visitors,All,Look at both sides fairly. Choose words that show different points of view.,"# Should {{animal|an animal, e.g. dogs|plural noun}} Be Allowed in School?
+
+Imagine walking into class and finding {{animal}} {{verb1|what they are doing, e.g. snoozing|verb ending -ing}} by your desk! Some people love this idea, but others are not so sure.
+
+On the one hand, {{animal}} can make pupils feel {{feeling1|a positive feeling, e.g. calm|feeling}}. They can also help children learn to be {{adj1|a describing word, e.g. responsible|adjective}} and kind.
+
+On the other hand, {{animal}} can be {{adj2|a negative describing word, e.g. noisy|adjective}}. Some children are {{feeling2|a feeling, e.g. scared|feeling}} of animals, and classrooms can get {{adj3|a describing word, e.g. messy|adjective}}.
+
+Overall, both sides have good points. I think {{animal}} could visit school {{when|how often, e.g. once a month|phrase}}, as long as everyone {{verb2|what everyone must do, e.g. stays safe|verb}}.",2
+Non-Fiction,Opinion Piece,Why Summer Is the Best,Giving your opinion with reasons,All,Say what YOU think and why. Pick strong words that show your opinion.,"# Why {{season|a season or thing you love, e.g. Summer|noun}} Is the Best
+
+In my opinion, {{season}} is the best thing in the world, and I will tell you why.
+
+My first reason is that it makes me feel {{feeling|a feeling, e.g. free|feeling}}. For example, I love {{verb1|something you do, e.g. swimming|verb ending -ing}} with {{person|a person, e.g. my cousins|phrase}}.
+
+Another reason is the {{plural|things you like about it, e.g. ice creams|plural noun}}. They taste {{adj1|a describing word, e.g. delicious|adjective}} and always {{verb2|what they do, e.g. make me smile|verb phrase}}.
+
+Some people prefer {{other|something else, e.g. Winter|noun}} because it is {{adj2|a describing word, e.g. cosy|adjective}}. I understand, but I still think {{season}} wins.
+
+To sum up, {{season}} is {{adj3|a strong describing word, e.g. magical|adjective}}. What do you think?",1
+Non-Fiction,Opinion Piece,The Best Pet in the World,Arguing for your favourite pet,All,Say what YOU think and why. Pick strong words that show your opinion.,"# The Best Pet in the World
+
+I strongly believe that {{animal|a type of pet, plural, e.g. cats|plural noun}} are the best pets in the world.
+
+Firstly, {{animal}} are so {{adj1|a describing word, e.g. cuddly|adjective}}. I think this is important because {{reason1|a reason, e.g. pets make us feel loved|phrase}}.
+
+Secondly, {{animal}} love to {{verb1|what they do, e.g. play with string|verb phrase}}. Whenever I see them, I feel {{feeling|a feeling, e.g. joyful|feeling}}.
+
+Some people say {{other|a different pet, plural, e.g. dogs|plural noun}} are better because they are {{adj2|a describing word, e.g. loyal|adjective}}. I disagree because {{reason2|why you disagree, e.g. cats are independent|phrase}}.
+
+In conclusion, nothing beats {{animal}}. They are {{adj3|a strong describing word, e.g. purr-fect|adjective}}, and I would choose them every time!",2
