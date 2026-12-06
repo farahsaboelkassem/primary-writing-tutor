@@ -56,6 +56,18 @@ def _rows(db, table, student_col, student_id, columns="*", limit=None, order=Non
         return []
 
 
+def _distinct_words(rows):
+    """One row per word or phrase, even if the student keeps it in several lists (the most recently updated row)."""
+    best = {}
+    for row in rows or []:
+        word = str(row.get("word_or_phrase") or "").strip().lower()
+        if not word:
+            continue
+        if word not in best or str(row.get("updated_at") or "") > str(best[word].get("updated_at") or ""):
+            best[word] = row
+    return list(best.values())
+
+
 def collect(db, student_id):
     profile = (_rows(db, "student_profiles", "student_id", student_id) or [{}])[0]
     spelling_titles = {}
@@ -70,7 +82,7 @@ def collect(db, student_id):
         "activities": _rows(db, "student_activity_log", "student_id", student_id, limit=500, order="created_at"),
         "history": _rows(db, "student_question_history", "student_id", student_id,
                          "lesson_id,times_seen,times_correct,last_correct"),
-        "vocab": _rows(db, "student_vocabulary", "student_id", student_id, limit=500),
+        "vocab": _distinct_words(_rows(db, "student_vocabulary", "student_id", student_id, limit=500)),
         "spelling": _rows(db, "spelling_progress", "user_id", student_id),
         "spelling_titles": spelling_titles,
     }

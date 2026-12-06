@@ -1,6 +1,7 @@
 """The Writing Adventure - Base Streamlit App, UI, Database & API Routing"""
 
 import base64
+import html
 from datetime import datetime
 from io import BytesIO
 import json
@@ -85,8 +86,9 @@ from landing_page import (
     NAV_PROGRESS, NAV_READING, NAV_SPELLING, NAV_VAULT, apply_pending_nav, render_home,
 )
 from session_store import (
-    autosave_state, drop_invalid_choice, end_session, ensure_session, restore_state, resume_session, saved_note,
+    autosave_state, drop_invalid_choice, end_session, ensure_session, restore_state, resume_session, save_button, saved_note,
 )
+from writing_book import growth_line, render_book_note, render_writing_book, save_attempt, send_to_arena
 from safeguarding import (
     blocked_for, check_model_flags, clear_block, is_overridden, render_block, set_block, take_force,
 )
@@ -889,8 +891,11 @@ def _build_attempt_targets(models=None):
     return targets
 
 
-def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, timeout=None):
-    """Try Gemini first, then OpenRouter free models and any other configured providers."""
+def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, timeout=None, budget=None):
+    """Try Gemini first, then OpenRouter free models and any other configured providers.
+
+    budget: the most seconds to spend in total. Once it is nearly used up after a failure, stop trying more models,
+    so a child is never left waiting through every model in turn."""
     targets = _build_attempt_targets(models=models)
     if not targets:
         print("[inky] no API keys configured (checked GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY)")
@@ -898,8 +903,16 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
 
     errors = []
     auth_failures = 0
+    started = time.time()
 
     for t in targets:
+        per_try = timeout or MODEL_TIMEOUT
+        if budget:
+            left = budget - (time.time() - started)
+            if errors and left < 5:
+                errors.append("time budget used up")
+                break
+            per_try = min(per_try, max(5, left))
         try:
             client = get_provider_client(t["api_key"], t["base_url"], t["or_headers"])
             resp = client.chat.completions.create(
@@ -907,7 +920,7 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
                 messages=messages,
                 max_tokens=max_tokens,
                 temperature=temperature,
-                timeout=timeout or MODEL_TIMEOUT,
+                timeout=per_try,
             )
             text = (resp.choices[0].message.content or "").strip()
             if not text:
@@ -971,10 +984,17 @@ JSON_SYSTEM_PROMPT = (
 )
 
 
-def call_json(prompt_text, task_key, models=None, temperature=0.55):
-    """Ask for JSON. If the answer can't be read, repair it, and if that fails ask once more."""
+def call_json(prompt_text, task_key, models=None, temperature=0.55, budget=None):
+    """Ask for JSON. If the answer can't be read, repair it, and if that fails ask once more.
+    budget: the most seconds to spend in total (both tries together)."""
     last_error = None
+    deadline = time.time() + budget if budget else None
     for attempt in range(2):
+        left = None
+        if deadline:
+            left = deadline - time.time()
+            if attempt and left < 8:
+                break                     # not enough time left for a second try
         raw = call_openrouter(
             [
                 {"role": "system", "content": JSON_SYSTEM_PROMPT},
@@ -984,6 +1004,7 @@ def call_json(prompt_text, task_key, models=None, temperature=0.55):
             max_tokens=MAX_TOKENS[task_key],
             temperature=temperature if attempt == 0 else max(0.1, temperature - 0.3),
             timeout=90 if task_key == "mark" else None,
+            budget=left,
         )
         try:
             return parse_json_block(raw)
@@ -998,6 +1019,27 @@ def friendly_error(exc):
     print(f"[inky] error: {exc}")
     text = str(exc)
     return text if text.startswith("Inky") else "Something went wrong. Please try again in a moment."
+
+
+MARKING_TIPS = [
+    "💡 While you wait: reading your work out loud helps you hear where a full stop belongs.",
+    "💡 While you wait: a strong first sentence makes your reader want to keep going.",
+    "💡 While you wait: swap a plain word like 'nice' for a stronger one, like 'delightful'.",
+    "💡 While you wait: every sentence starts with a capital letter and ends with . ! or ?",
+    "💡 While you wait: try adding something your reader can hear, smell or feel.",
+    "💡 While you wait: a good ending leaves your reader thinking about your story.",
+]
+
+
+def show_debug_error(exc):
+    """Teachers only. Set DEBUG_ERRORS = "true" in the Streamlit secrets to see the full error under the
+    friendly message while fixing a problem. Children never see it (it can contain web addresses and settings)."""
+    try:
+        on = str(st.secrets.get("DEBUG_ERRORS", "false")).strip().lower() in ("true", "1", "yes", "on")
+    except Exception:
+        on = False
+    if on:
+        st.exception(exc)
 
 
 def next_steps_prompt(res, catalog_text, writing_text):
@@ -1341,6 +1383,9 @@ def render_score_reveal(res, rubric_key):
         )
         if res.get("cap_note"):
             st.warning(res["cap_note"])
+        growth = growth_line(res, sum(max_map.values()))
+        if growth:
+            st.markdown(growth)
         cols = st.columns(5)
         for col, cat in zip(cols, cats):
             with col:
@@ -1808,7 +1853,12 @@ elif nav == "🥋 The Writing Dojo":
                     # 4. Block-by-block feedback (screened for safety first)
                     dojo_key = f"dojo_{step_slug}"
                     force_check = take_force(dojo_key)
-                    if st.button(f"🦉 Check {step_label}", key=f"btn_fb_{step_slug}") or force_check:
+                    check_col, save_col = st.columns([3, 2])
+                    with save_col:
+                        save_button(f"dojo_{step_slug}")
+                    with check_col:
+                        check_clicked = st.button(f"🦉 Check {step_label}", key=f"btn_fb_{step_slug}")
+                    if check_clicked or force_check:
                         if word_count(part_text) < 4:
                             st.warning("Write at least one sentence first so Inky can help!")
                         else:
@@ -1838,6 +1888,12 @@ elif nav == "🥋 The Writing Dojo":
 
         full_draft = "\n\n".join(txt.strip() for _, txt in draft_parts if txt.strip())
         st.markdown("---")
+        if word_count(full_draft) >= 10:
+            st.button(
+                "📤 Send my whole piece to the Marking Arena", key="dojo_send_arena", type="primary",
+                on_click=send_to_arena, args=(title, full_draft, genre, clean_subgenre),
+                help="Opens the Marking Arena with your piece ready to be marked and kept in your Writing Book.",
+            )
 
 # ==================================================================
 # VIEW 2: MARKING ARENA (Cambridge 25-Mark Rubric + OCR + Stage 6 Audit)
@@ -1858,6 +1914,11 @@ elif nav == "🏟️ Marking Arena":
             key="arena_subgenre",
             placeholder="e.g., Adventure Story, News Report, Persuasive Letter",
         )
+
+    arena_prompt = st.text_input(
+        "Title or writing prompt (optional)", key="arena_prompt", max_chars=120,
+        placeholder="e.g., The Lost Dragon. Use the same title again later to see how much you have improved!",
+    )
 
     rubric_key = "Fiction (Story)" if arena_genre == "Fiction" else "Non-Fiction"
     with st.expander("📋 View the 25-Mark Rubric"):
@@ -1900,7 +1961,12 @@ elif nav == "🏟️ Marking Arena":
     st.caption(f"Word count: **{wc} words**  •  {wc_hint}")
 
     force_mark = take_force("arena")
-    if st.button("🏅 Mark My Writing!", type="primary", use_container_width=True) or force_mark:
+    mark_col, save_col = st.columns([3, 1])
+    with save_col:
+        save_button("arena")
+    with mark_col:
+        mark_clicked = st.button("🏅 Mark My Writing!", type="primary", use_container_width=True)
+    if mark_clicked or force_mark:
         if wc == 0:
             st.warning("Please enter or transcribe some writing first.")
         else:
@@ -1909,7 +1975,10 @@ elif nav == "🏟️ Marking Arena":
                 st.session_state.pop("last_marking", None)
                 _log_care(blocked, "Marking Arena")
             else:
-                with st.spinner("Inky is reading your work carefully..."):
+                marking_error = None
+                with st.status("🦉 Inky is reading your work carefully...", expanded=True) as marking_status:
+                    st.write("This can take up to a minute, so please keep this page open.")
+                    st.caption(random.choice(MARKING_TIPS))
                     try:
                         result = call_json(
                             piece_marking_prompt(
@@ -1923,6 +1992,7 @@ elif nav == "🏟️ Marking Arena":
                             ),
                             "mark",
                             temperature=0.3,
+                            budget=120,
                         )
                         if not isinstance(result, dict):
                             raise ValueError("The marker did not return a usable answer.")
@@ -1955,20 +2025,10 @@ elif nav == "🏟️ Marking Arena":
                             result.pop("next_lessons", None)
                             st.session_state["last_marking"] = result
 
-                            # Words and phrases taken from THIS piece of writing (a separate, small request).
-                            try:
-                                with st.spinner("Inky is picking words and phrases from your writing..."):
-                                    coach_raw = call_json(
-                                        vocab_coach_prompt(
-                                            age_band, arena_genre, arena_subgenre or rubric_key, writing_text, personal_instruction()
-                                        ),
-                                        "vocab_coach",
-                                        temperature=0.4,
-                                    )
-                                result["vocab_coach"] = clean_vocab_coach(coach_raw, writing_text)
-                            except Exception as coach_exc:
-                                ilog(f"[inky] vocabulary coach failed, using the generic list: {coach_exc}")
-                                result.pop("vocab_coach", None)
+                            # The words and phrases are picked AFTER the feedback is on screen (further down), so the
+                            # child waits for one request, not two.
+                            st.session_state["vc_text"] = writing_text
+                            result["vocab_pending"] = True
                             st.session_state["last_marking"] = result
 
                             summary_fb = (
@@ -2013,16 +2073,31 @@ elif nav == "🏟️ Marking Arena":
                                     "feedback": summary_fb[:4000],
                                 },
                             )
+
+                            # Keep the piece in the child's Writing Book (only writing that passed every check gets here).
+                            book = save_attempt(
+                                get_db(), profile["student_id"], title=arena_prompt, prompt_text=arena_prompt,
+                                genre=str(arena_genre), subgenre=str(arena_subgenre or ""), text=writing_text, result=result,
+                            )
+                            result["book"] = book
+                            if book.get("saved") and book.get("best_prev") is not None and total_score > int(book["best_prev"]):
+                                award_xp(10, "📈 Rewriter")   # a new personal best on a piece written before
                     except Exception as exc:
                         ilog(f"[inky] marking failed: {exc}\n{traceback.format_exc()}")
-                        st.error("Inky had trouble marking this one. Please try again in a moment.")
-                        st.exception(exc)   # temporary: remove once fixed
+                        marking_error = exc
+                        marking_status.update(label="Inky had trouble marking this one", state="error", expanded=False)
+                    else:
+                        marking_status.update(label="✅ Inky has finished reading your work!", state="complete", expanded=False)
+                if marking_error is not None:
+                    st.error("Inky had trouble marking this one. Your writing is still in the box, so please try again in a moment.")
+                    show_debug_error(marking_error)
 
     render_block("arena")
 
     res = st.session_state.get("last_marking")
     if res:
         render_marking_feedback(res, rubric_key, age_band)
+        render_book_note(res)
 
         if "next_steps" in res:
             render_next_steps(res, profile["student_id"], get_db())
@@ -2030,7 +2105,7 @@ elif nav == "🏟️ Marking Arena":
             with st.spinner("Inky is choosing your next steps..."):
                 try:
                     cat_text, cat_index = catalog_for(age_band, get_db())
-                    out = call_json(next_steps_prompt(res, cat_text, writing_text), "next_steps", temperature=0.3)
+                    out = call_json(next_steps_prompt(res, cat_text, writing_text), "next_steps", temperature=0.3, budget=45)
                     res["next_lessons"] = out.get("next_lessons", []) if isinstance(out, dict) else []
                     res["next_steps"], res["fixes"] = build_next_steps(res, cat_index, writing_text)
                     res.pop("next_lessons", None)
@@ -2039,7 +2114,26 @@ elif nav == "🏟️ Marking Arena":
                 except Exception as exc:
                     ilog(f"[inky] next steps failed: {exc}\n{traceback.format_exc()}")
                     st.error("Inky couldn't pick next steps just now. Please try again in a moment.")
-                    st.exception(exc)   # temporary: remove once fixed
+                    show_debug_error(exc)
+
+        if res.get("vocab_pending"):
+            with st.spinner("Inky is picking words and phrases from your writing..."):
+                coach_text = st.session_state.get("vc_text") or writing_text
+                try:
+                    coach_raw = call_json(
+                        vocab_coach_prompt(
+                            age_band, res.get("genre") or "", res.get("subgenre") or rubric_key, coach_text, personal_instruction()
+                        ),
+                        "vocab_coach",
+                        temperature=0.4,
+                        budget=40,
+                    )
+                    res["vocab_coach"] = clean_vocab_coach(coach_raw, coach_text)
+                except Exception as coach_exc:
+                    ilog(f"[inky] vocabulary coach failed, using the generic list: {coach_exc}")
+                    res.pop("vocab_coach", None)
+            res.pop("vocab_pending", None)
+            st.session_state["last_marking"] = res
 
         render_vocab_coach(
             res,
@@ -2151,6 +2245,10 @@ elif nav == "🏆 Progress & Badges":
             unsafe_allow_html=True,
         )
 
+    render_writing_book(
+        get_db(), profile, labels=CATEGORY_LABELS, icons=CATEGORY_ICONS, maxes=RUBRICS["Fiction (Story)"]["max"],
+    )
+
     st.markdown("### 📜 Recent Marking History & Grades")
     if not data["marked_history"]:
         st.info("No marked pieces yet! Head over to the Marking Arena to earn your first score.")
@@ -2215,6 +2313,7 @@ elif nav == "🏆 Progress & Badges":
                 <div class="adventure-card">
                     <b>{v.get('word_or_phrase','')}</b> ({v.get('genre_or_category','General')})
                     &nbsp;|&nbsp; <b>{v.get('mastery_status','Reviewed')}</b> (Practiced {v.get('times_practiced', 1)}x)
+                    {('&nbsp;|&nbsp; 📒 ' + html.escape(', '.join(v['lists']))) if v.get('lists') else ''}
                     <div style="font-size:0.9rem;margin-top:0.2rem;">{v.get('meaning_or_note','')}</div>
                 </div>
                 """,

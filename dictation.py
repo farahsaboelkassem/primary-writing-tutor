@@ -9,7 +9,8 @@ Good to know:
   * It needs HTTPS and the child's permission to use the microphone.
   * It does not work in Firefox. The button is greyed out and the child can still type.
 
-How it works: the button runs in a small component (dictation_component/index.html). When the
+How it works: the button runs in a small component (the page lives in dictation_page.py; an older
+dictation_component/index.html is used only if dictation_page.py is missing). When the
 child presses Stop, the words come back here, are tidied (spoken punctuation, capital letters)
 and added to the end of the text box. Nothing is sent for feedback until the child chooses to.
 
@@ -23,17 +24,57 @@ it appears on the page:
 """
 import os
 import re
+import tempfile
 
 import streamlit as st
 import streamlit.components.v1 as components
 
 _DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dictation_component")
-_component = None
-if os.path.isdir(_DIR):
+_LAST_ERROR = ""
+
+
+def _page_html():
+    """The microphone page: embedded in dictation_page.py, or dictation_component/index.html if that is all there is."""
     try:
-        _component = components.declare_component("inky_dictation", path=_DIR)
+        from dictation_page import PAGE_HTML
+        return PAGE_HTML
+    except ImportError:
+        pass
+    path = os.path.join(_DIR, "index.html")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    raise FileNotFoundError("dictation_page.py (or dictation_component/index.html) is not in the app folder.")
+
+
+@st.cache_resource(show_spinner=False)
+def _declare(page):
+    """Write the page into a folder Streamlit can serve and declare it as a two-way component."""
+    data = page.encode("utf-8")
+    for base in (os.path.dirname(os.path.abspath(__file__)), tempfile.gettempdir()):
+        try:
+            folder = os.path.join(base, "_dictation_component")
+            os.makedirs(folder, exist_ok=True)
+            target = os.path.join(folder, "index.html")
+            if not os.path.isfile(target) or open(target, "rb").read() != data:
+                with open(target, "wb") as f:
+                    f.write(data)
+            return components.declare_component("inky_dictation", path=folder)
+        except OSError:
+            continue
+    raise OSError("Could not prepare the dictation component folder.")
+
+
+def _get_component():
+    """The microphone component, or None (with the reason kept in _LAST_ERROR) if it cannot start."""
+    global _LAST_ERROR
+    try:
+        return _declare(_page_html())
     except Exception as exc:  # never stop the app because of the microphone button
-        print(f"[inky] dictation component unavailable: {exc}")
+        _LAST_ERROR = f"{type(exc).__name__}: {exc}"
+        print(f"[inky] dictation component unavailable: {_LAST_ERROR}")
+        return None
+
 
 SPOKEN_PUNCTUATION = [
     (r"\bfull stop\b", "."),
@@ -91,10 +132,15 @@ def _language():
 
 def dictation_button(key, show_hint=True):
     """Draw the microphone button. Returns tidy text the child just dictated, or '' if nothing new."""
-    if _component is None or not _enabled():
+    if not _enabled():
+        return ""
+    component = _get_component()
+    if component is None:
+        if show_hint:
+            st.caption(f"Teacher note: the Talk to write button could not start ({_LAST_ERROR}).")
         return ""
     try:
-        result = _component(
+        result = component(
             key=f"dictation_{key}",
             default=None,
             lang=_language(),
@@ -104,6 +150,8 @@ def dictation_button(key, show_hint=True):
         )
     except Exception as exc:
         print(f"[inky] dictation button failed: {exc}")
+        if show_hint:
+            st.caption(f"Teacher note: the Talk to write button failed ({type(exc).__name__}: {exc}).")
         return ""
     if not isinstance(result, dict) or not result.get("text"):
         return ""

@@ -31,7 +31,7 @@ DEV_STUDENT = "dev-test-student"
 
 # What counts as "work in progress".
 KEEP_EXACT = (
-    "age_band", "nav_choice", "arena_text", "last_marking", "sp_band", "sp_lesson_pick", "todo_items",
+    "age_band", "nav_choice", "arena_text", "last_marking", "sp_band", "sp_lesson_pick", "todo_items", "book_local",
 )
 KEEP_PREFIXES = (
     "dojo_",         # Writing Dojo selections
@@ -240,16 +240,48 @@ def restore_state(student_id):
             st.session_state[key] = value
 
 
+def _stamp_saved():
+    st.session_state["_saved_ts"] = time.time()
+    _show_saved_line()
+
+
+def _show_saved_line():
+    """Update the little 'Saved' line under the sidebar button (it is drawn earlier in the same run)."""
+    slot = st.session_state.get("_save_slot")
+    ts = st.session_state.get("_saved_ts")
+    if slot is None:
+        return
+    try:
+        if not ts:
+            slot.caption("Your writing also saves by itself as you work.")
+            return
+        mins = int((time.time() - ts) // 60)
+        slot.caption("✅ Saved just now" if mins < 1 else f"✅ Saved {mins} min ago")
+    except Exception:
+        pass
+
+
 def autosave_state(student_id):
-    """Call at the very end of every run."""
+    """Call at the very end of every run. Saves when something changed, or at once when the child pressed
+    'Save my work' (then it also says so, and says so honestly if it could not save)."""
+    force = bool(st.session_state.pop("_save_now", False))
     if student_id == DEV_STUDENT:
+        if force:
+            st.toast("Saving is switched off in test mode.", icon="ℹ️")
         return
     data = _snapshot()
     st.session_state["_keep"] = data          # in-memory copy for section switching
     if _disabled("drafts"):
+        if force:
+            st.toast("Your work could not be saved to your account just now. Please keep this page open.", icon="⚠️")
         return
     digest = _digest(data)
     if digest == st.session_state.get("_draft_digest"):
+        if force:                             # nothing new since the last save, so it is already safe
+            _stamp_saved()
+            st.toast("Your work is saved!", icon="💾")
+        else:
+            _show_saved_line()
         return
     payload = data
     if len(json.dumps(payload)) > MAX_BYTES:
@@ -262,8 +294,13 @@ def autosave_state(student_id):
             on_conflict="student_id",
         ).execute()
         st.session_state["_draft_digest"] = digest
+        _stamp_saved()
+        if force:
+            st.toast("Your work is saved!", icon="💾")
     except Exception as exc:
         _fail("drafts", exc)
+        if force:
+            st.toast("Your work could not be saved just now. Please keep this page open and try again.", icon="⚠️")
 
 
 def drop_invalid_choice(key, options):
@@ -272,7 +309,17 @@ def drop_invalid_choice(key, options):
         st.session_state.pop(key, None)
 
 
+def save_button(key="side", label="💾 Save my work"):
+    """A 'Save my work' button. Pressing it also commits the box the child was typing in, and the save itself
+    happens at the end of the run (autosave_state), once every box has been read."""
+    if st.button(label, key=f"save_work_{key}", use_container_width=True,
+                 help="Saves what you are writing to your account."):
+        st.session_state["_save_now"] = True
+
+
 def saved_note():
-    """A small reassurance for the sidebar."""
+    """The sidebar: a Save my work button and a line saying when it last saved."""
     if st.session_state.get("_drafts_loaded") and not _disabled("drafts"):
-        st.caption("💾 Your writing saves automatically. Click outside the box when you finish a part.")
+        save_button("side")
+        st.session_state["_save_slot"] = st.empty()
+        _show_saved_line()

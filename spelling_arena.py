@@ -1448,7 +1448,8 @@ def _award_spelling_xp(supabase, user_id: str, lesson_id: str, score: int, total
             on_conflict="user_id,lesson_id",
         ).execute()
     except Exception as exc:
-        st.warning(f"Progress saved locally (sync note: {exc})")
+        print(f"[inky] spelling progress not synced: {exc}")
+        st.warning("Your progress is saved on this device for now. It will sync when you are connected.")
 
 
 def render_phonogram_explorer(supabase, grade_band: str):

@@ -1,10 +1,12 @@
 """The Vocabulary Vault for The Writing Adventure.
 
-Three areas, all driven by buttons:
+Four areas, all driven by buttons:
 
-  💎 Words         word lists by genre, "All-round" words, word upgrades and "My words"
-  ✨ Key Phrases   phrase lists by genre and "My phrases"
-  🎯 Quizzes       a built-in Vault quiz, a quiz on your own list, and an AI quiz
+  💎 Words         Vault word lists by genre, "All-round" words and word upgrades
+  ✨ Key Phrases   Vault phrase lists by genre
+  📒 My Lists      the student's own named lists (Adventure, Non-chronological report, anything they
+                   like). Words and phrases from every part of the app can be added to any list.
+  🎯 Quizzes       a built-in Vault quiz, a quiz on ONE of your lists or on ALL of them, and an AI quiz
 
 Where the lists come from
 -------------------------
@@ -13,11 +15,15 @@ reached, the app uses the starter lists in vault_starter.py, so the Vault always
 
 Where a student's own list is kept
 ----------------------------------
-The student_vocabulary table, one row per word or phrase, linked to the student's account.
+The student_vocabulary table: one row per word or phrase PER LIST (column list_name), linked to the
+student's account. The student_word_lists table holds the list names, so an empty list is kept too.
+Run vault_lists_setup.sql once to add them. Until then everything still works for the visit and
+saves into the single older list.
 
 Other parts of the app can add to a student's list with vault_add(), or show add buttons with
 render_guide_extras() (Writing Dojo) and render_arena_suggestions() (Marking Arena).
 """
+import hashlib
 import html
 import random
 import re
@@ -30,7 +36,10 @@ from vault_starter import starter_items
 
 QUIZ_SIZE = 6
 CACHE_SECONDS = 300
-SECTIONS = [("words", "💎 Words"), ("phrases", "✨ Key Phrases"), ("quiz", "🎯 Quizzes")]
+SECTIONS = [("words", "💎 Words"), ("phrases", "✨ Key Phrases"), ("lists", "📒 My Lists"), ("quiz", "🎯 Quizzes")]
+DEFAULT_LIST = "My words"   # every student has this list; it cannot be renamed or deleted
+MAX_LISTS = 30
+MAX_NAME = 40
 AI_FOCUSES = ["Mixed Vocabulary", "Shades of Meaning", "Powerful Verbs",
               "Powerful Adjectives", "Adverbs", "Common Collective Nouns"]
 MASTERY_RANK = {"Learning": 0, "Reviewed": 1, "Mastered": 2}
@@ -59,7 +68,7 @@ VAULT_CSS = """
 HERO_HTML = (
     '<div class="vv-hero"><div class="vv-hero-icon">🏛️</div><div>'
     '<div class="vv-hero-title">The Vocabulary Vault</div>'
-    '<div class="vv-hero-sub">Collect powerful words and key phrases, build your own lists, then test yourself.</div>'
+    '<div class="vv-hero-sub">Collect powerful words and key phrases, sort them into your own lists, then test yourself.</div>'
     '</div></div>'
 )
 
@@ -165,19 +174,34 @@ def genre_groups(items):
 
 
 # ------------------------------------------------------------------
-# A student's own list
+# A student's own lists
 # ------------------------------------------------------------------
+def _clean_name(name):
+    return " ".join(str(name or "").split())[:MAX_NAME].strip()
+
+
+def _safe(text):
+    """A short, key-safe code for any text (list names and words can contain anything)."""
+    return hashlib.md5(str(text).lower().encode("utf-8")).hexdigest()[:10]
+
+
+def _mine_code(list_name, text):
+    return f"mine:{str(list_name).lower()}:{str(text).lower()}"
+
+
 def _mine_item(row):
-    return {"code": f"mine:{row.get('id', row.get('word_or_phrase'))}", "type": row.get("item_type") or "word",
-            "genre": row.get("genre_or_category") or "General", "level": "both",
-            "text": str(row.get("word_or_phrase") or "").strip(), "meaning": str(row.get("meaning_or_note") or "").strip(),
+    list_name = _clean_name(row.get("list_name")) or DEFAULT_LIST
+    text = str(row.get("word_or_phrase") or "").strip()
+    return {"code": _mine_code(list_name, text), "type": row.get("item_type") or "word",
+            "genre": row.get("genre_or_category") or "General", "level": "both", "list": list_name,
+            "text": text, "meaning": str(row.get("meaning_or_note") or "").strip(),
             "example": str(row.get("example_sentence") or "").strip(),
             "status": row.get("mastery_status") or "Learning",
             "seen": int(row.get("times_practiced") or 0), "correct": int(row.get("times_correct") or 0), "saved": True}
 
 
 def load_mine(force=False):
-    """The signed-in student's saved words and phrases (kept in the session once loaded)."""
+    """Every word and phrase the signed-in student has saved, in all their lists (kept in the session once loaded)."""
     if st.session_state.get("vv_mine_loaded") and not force:
         return st.session_state["vv_mine"]
     mine = []
@@ -193,26 +217,124 @@ def load_mine(force=False):
     for old in st.session_state.get("local_vocab", []) or []:  # words saved before the Vault existed
         word = str(old.get("word") or "").strip()
         if word and word.lower() not in have:
-            mine.append({"code": f"mine:old:{word}", "type": "word", "genre": "General", "level": "both",
-                         "text": word, "meaning": str(old.get("meaning") or ""), "example": str(old.get("example") or ""),
-                         "status": "Learning", "seen": 0, "correct": 0, "saved": False})
+            mine.append({"code": _mine_code(DEFAULT_LIST, word), "type": "word", "genre": "General", "level": "both",
+                         "list": DEFAULT_LIST, "text": word, "meaning": str(old.get("meaning") or ""),
+                         "example": str(old.get("example") or ""), "status": "Learning", "seen": 0, "correct": 0,
+                         "saved": False})
             have.add(word.lower())
     st.session_state["vv_mine"], st.session_state["vv_mine_loaded"] = mine, True
     return mine
 
 
-def _save_rows(rows):
-    """Save rows to student_vocabulary. If the new columns have not been added yet (see
-    vault_setup.sql), save the older columns so nothing is lost."""
+def _db_list_names():
+    sid = _student_id()
+    if not sid:
+        return []
     try:
-        _client().table("student_vocabulary").upsert(rows, on_conflict="student_id,word_or_phrase").execute()
+        res = (_client().table("student_word_lists").select("name,created_at").eq("student_id", sid)
+               .order("created_at").execute())
+        return [r["name"] for r in (res.data or []) if r.get("name")]
+    except Exception as exc:
+        print(f"[inky] could not read the student's list names (has vault_lists_setup.sql been run?): {exc}")
+        return []
+
+
+def list_names():
+    """The student's list names: My words first, then the others in the order they were made."""
+    if not st.session_state.get("vv_lists_loaded"):
+        st.session_state["vv_list_names"] = _db_list_names()
+        st.session_state["vv_lists_loaded"] = True
+    out, seen = [], set()
+    for n in [DEFAULT_LIST] + st.session_state["vv_list_names"] + [m["list"] for m in load_mine()]:
+        if n and n.lower() not in seen:
+            seen.add(n.lower())
+            out.append(n)
+    return out
+
+
+def create_list(name):
+    """Make a list. Returns (name, status): status is "created", "exists", or a message when it failed (name is None)."""
+    clean = _clean_name(name)
+    if not clean:
+        return None, "Give your list a name first."
+    names = list_names()
+    existing = next((n for n in names if n.lower() == clean.lower()), None)
+    if existing:
+        return existing, "exists"
+    if len(names) >= MAX_LISTS:
+        return None, f"You can have up to {MAX_LISTS} lists. Delete one you don't need first."
+    st.session_state["vv_list_names"].append(clean)
+    sid = _student_id()
+    if sid:
+        try:
+            _client().table("student_word_lists").insert({"student_id": sid, "name": clean}).execute()
+        except Exception as exc:
+            print(f"[inky] could not save the new list name: {exc}")
+    return clean, "created"
+
+
+def rename_list(old, new):
+    """Returns (ok, message)."""
+    new = _clean_name(new)
+    if old == DEFAULT_LIST:
+        return False, f"“{DEFAULT_LIST}” is your starter list, so it keeps its name."
+    if not new:
+        return False, "Type the new name first."
+    if new.lower() != old.lower() and any(n.lower() == new.lower() for n in list_names()):
+        return False, "You already have a list with that name."
+    sid = _student_id()
+    if sid:
+        for table, col in (("student_word_lists", "name"), ("student_vocabulary", "list_name")):
+            try:
+                _client().table(table).update({col: new}).eq("student_id", sid).eq(col, old).execute()
+            except Exception as exc:
+                print(f"[inky] could not rename the list in {table}: {exc}")
+    st.session_state["vv_list_names"] = [new if n.lower() == old.lower() else n for n in st.session_state.get("vv_list_names", [])]
+    for m in load_mine():
+        if m["list"].lower() == old.lower():
+            m["list"] = new
+            m["code"] = _mine_code(new, m["text"])
+    return True, f"Renamed to “{new}”."
+
+
+def delete_list(name):
+    """Delete a list and the words saved in it. The starter list cannot be deleted."""
+    if name == DEFAULT_LIST:
+        return False
+    sid = _student_id()
+    if sid:
+        for table, col in (("student_vocabulary", "list_name"), ("student_word_lists", "name")):
+            try:
+                _client().table(table).delete().eq("student_id", sid).eq(col, name).execute()
+            except Exception as exc:
+                print(f"[inky] could not delete the list from {table}: {exc}")
+    st.session_state["vv_list_names"] = [n for n in st.session_state.get("vv_list_names", []) if n.lower() != name.lower()]
+    st.session_state["vv_mine"] = [m for m in load_mine() if m["list"].lower() != name.lower()]
+    return True
+
+
+def _save_rows(rows):
+    """Save rows to student_vocabulary. If the list column has not been added yet (see
+    vault_lists_setup.sql), or the older columns are all there is, save what the database has so nothing is lost."""
+    try:
+        _client().table("student_vocabulary").upsert(rows, on_conflict="student_id,list_name,word_or_phrase").execute()
+        st.session_state["vv_lists_saved_ok"] = True
+        return True
+    except Exception as exc:
+        st.session_state["vv_lists_saved_ok"] = False
+        print(f"[inky] saving with lists failed ({exc}); trying without lists")
+    one_per_word = list({r["word_or_phrase"].lower(): r for r in rows}.values())  # old table: one row per word
+    try:
+        _client().table("student_vocabulary").upsert(
+            [{k: v for k, v in r.items() if k != "list_name"} for r in one_per_word],
+            on_conflict="student_id,word_or_phrase").execute()
         return True
     except Exception as exc:
         print(f"[inky] saving with the new columns failed ({exc}); trying the older columns")
     try:
         old_cols = ("student_id", "word_or_phrase", "genre_or_category", "meaning_or_note",
                     "mastery_status", "times_practiced", "updated_at")
-        _client().table("student_vocabulary").upsert([{k: r[k] for k in old_cols if k in r} for r in rows],
+        _client().table("student_vocabulary").upsert([{k: r[k] for k in old_cols if k in r} for r in one_per_word],
                                                      on_conflict="student_id,word_or_phrase").execute()
         return True
     except Exception as exc:
@@ -221,23 +343,27 @@ def _save_rows(rows):
 
 
 def _row_for(sid, item):
-    return {"student_id": sid, "word_or_phrase": item["text"], "item_type": item["type"],
-            "genre_or_category": item["genre"], "meaning_or_note": item["meaning"],
+    return {"student_id": sid, "list_name": item.get("list") or DEFAULT_LIST, "word_or_phrase": item["text"],
+            "item_type": item["type"], "genre_or_category": item["genre"], "meaning_or_note": item["meaning"],
             "example_sentence": item.get("example", ""), "mastery_status": item.get("status", "Learning"),
             "times_practiced": max(1, int(item.get("seen") or 0)), "times_correct": int(item.get("correct") or 0),
             "updated_at": datetime.now(timezone.utc).isoformat()}
 
 
-def vault_add(item_type, text, meaning="", genre="General", example=""):
-    """Add a word or phrase to the student's list. Returns "added", "exists" or "empty"."""
+def vault_add(item_type, text, meaning="", genre="General", example="", list_name=None):
+    """Add a word or phrase to one of the student's lists (My words if none is named; the list is made if it is new).
+    Returns "added", "exists" (already in that list), "empty" or "full" (too many lists)."""
     term = str(text or "").strip()
     if not term:
         return "empty"
+    target, _status = create_list(list_name or DEFAULT_LIST)
+    if target is None:
+        return "full"
     mine = load_mine()
-    if any(m["text"].lower() == term.lower() for m in mine):
+    if any(m["text"].lower() == term.lower() and m["list"].lower() == target.lower() for m in mine):
         return "exists"
-    item = {"code": f"mine:new:{len(mine)}:{term}", "type": item_type, "genre": genre or "General", "level": "both",
-            "text": term, "meaning": str(meaning or "").strip(), "example": str(example or "").strip(),
+    item = {"code": _mine_code(target, term), "type": item_type, "genre": genre or "General", "level": "both",
+            "list": target, "text": term, "meaning": str(meaning or "").strip(), "example": str(example or "").strip(),
             "status": "Learning", "seen": 1, "correct": 0, "saved": False}
     sid = _student_id()
     if sid:
@@ -246,30 +372,74 @@ def vault_add(item_type, text, meaning="", genre="General", example=""):
     return "added"
 
 
-def vault_remove(text):
+def vault_remove(text, list_name=None):
+    """Take a word out of one list (or out of every list when no list is named)."""
+    low = str(text).lower()
     mine = load_mine()
-    st.session_state["vv_mine"] = [m for m in mine if m["text"].lower() != str(text).lower()]
+    st.session_state["vv_mine"] = [m for m in mine if not (
+        m["text"].lower() == low and (list_name is None or m["list"].lower() == str(list_name).lower()))]
     sid = _student_id()
     if sid:
         try:
-            _client().table("student_vocabulary").delete().eq("student_id", sid).eq("word_or_phrase", text).execute()
+            query = _client().table("student_vocabulary").delete().eq("student_id", sid).eq("word_or_phrase", text)
+            if list_name:
+                query = query.eq("list_name", list_name)
+            query.execute()
         except Exception as exc:
             print(f"[inky] could not remove from the student's list: {exc}")
+            if list_name and st.session_state.get("vv_lists_saved_ok") is False:  # the old one-list table
+                try:
+                    _client().table("student_vocabulary").delete().eq("student_id", sid).eq("word_or_phrase", text).execute()
+                except Exception as exc2:
+                    print(f"[inky] could not remove (older table): {exc2}")
 
 
-def add_button(award_xp, item_type, text, meaning, genre, example="", key=""):
-    """A '➕ Add to my list' button that turns into '✅ In my list' once added."""
-    if any(m["text"].lower() == str(text).strip().lower() for m in load_mine()):
-        st.button("✅ In my list", key=key, disabled=True, use_container_width=True)
-        return
-    if st.button("➕ Add to my list", key=key, use_container_width=True):
-        if vault_add(item_type, text, meaning, genre, example) == "added":
-            if award_xp:
-                award_xp(5)
-            mine = load_mine()
-            st.toast("Saved to your list!" if mine and mine[0].get("saved") else "Added for now. It will save once you are connected.")
-            st.rerun()
+def _add_to_lists(award_xp, item_type, text, meaning, genre, example, picked, new_name=""):
+    """Add one word to several lists, making a new one if a name is typed. Returns (ok, message)."""
+    targets = list(picked or [])
+    if _clean_name(new_name):
+        made, status = create_list(new_name)
+        if made is None:
+            return False, status
+        targets.append(made)
+    targets = list(dict.fromkeys(targets))
+    if not targets:
+        return False, "Pick a list, or type a name to start a new one."
+    is_new_word = not any(m["text"].lower() == str(text).strip().lower() for m in load_mine())
+    added = [t for t in targets if vault_add(item_type, text, meaning, genre, example, list_name=t) == "added"]
+    if not added:
+        return False, "It is already in that list."
+    st.session_state["vv_last_list"] = added[-1]
+    if is_new_word and award_xp:   # XP once per new word, so copying it between lists can't farm XP
+        award_xp(5)
+    saved = all(m.get("saved") for m in load_mine()[:len(added)])
+    where = ", ".join(f"“{a}”" for a in added)
+    return True, f"Added to {where}!" if saved else f"Added to {where} for now. It will save once you are connected."
 
+
+def add_button(award_xp, item_type, text, meaning, genre, example="", key="", label=None):
+    """A '➕ Add to list' button. It opens a small box: tick one or more of your lists, or name a new one."""
+    term = str(text).strip()
+    lists_in = [m["list"] for m in load_mine() if m["text"].lower() == term.lower()]
+    free = [n for n in list_names() if n not in lists_in]
+    last = st.session_state.get("vv_last_list")
+    default = [last] if last in free else free[:1]
+    if label is None:
+        label = "➕ Add to list" if not lists_in else f"✅ In {len(lists_in)} list" + ("s" if len(lists_in) > 1 else "")
+    hint = genre_label(genre) if genre and genre not in ("General", "My own") else "e.g. Adventure"
+    safe = _safe(f"{key}|{term}")
+    with st.popover(label, use_container_width=True):
+        if lists_in:
+            st.caption("Already in: " + ", ".join(lists_in))
+        with st.form(f"vvaddf_{safe}", clear_on_submit=True):
+            picked = st.multiselect("Choose your list(s)", free, default=default, key=f"vvsel_{safe}_{_safe(last)}")
+            new_name = st.text_input("Or start a new list", max_chars=MAX_NAME, placeholder=hint, key=f"vvnew_{safe}")
+            go = st.form_submit_button("➕ Add", use_container_width=True)
+        if go:
+            ok, message = _add_to_lists(award_xp, item_type, text, meaning, genre, example, picked, new_name)
+            st.toast(message, icon="✅" if ok else "⚠️")
+            if ok:
+                st.rerun()
 
 
 SUGGEST_CSS = """
@@ -299,7 +469,7 @@ def render_suggestion_table(rows, key_prefix, award_xp=None, title=None):
     st.markdown(SUGGEST_CSS, unsafe_allow_html=True)
     if title:
         st.markdown(title)
-    widths = [1.7, 2.7, 2.4, 1.4]
+    widths = [1.7, 2.6, 2.3, 1.7]
     safe = re.sub(r"[^A-Za-z0-9_]", "_", str(key_prefix))
     with st.container(key=f"vvhead_{safe}"):
         cols = st.columns(widths)
@@ -348,56 +518,122 @@ def _word_upgrades():
             f'<div class="vv-example">{html.escape(tip)}</div></div>', unsafe_allow_html=True)
 
 
-def _my_list(c, item_type):
-    noun, plural = ("word", "words") if item_type == "word" else ("phrase", "phrases")
-    mine = [m for m in load_mine() if m["type"] == item_type]
-    st.markdown(f"#### ⭐ My {plural}")
-    with st.form(f"vv_add_form_{item_type}", clear_on_submit=True):
-        c1, c2, c3 = st.columns([1.3, 2, 2])
-        term = c1.text_input(noun.capitalize())
-        meaning = c2.text_input("What it means")
-        example = c3.text_input("Example sentence (optional)")
-        if st.form_submit_button(f"➕ Add my own {noun}"):
-            if term.strip() and meaning.strip():
-                if vault_add(item_type, term, meaning, "My own", example) == "added":
-                    if c.get("award_xp"):
-                        c["award_xp"](5)
-                    st.success(f"Added “{term.strip()}”!")
-                else:
-                    st.info("That one is already in your list.")
+def _go_test(list_name):
+    """Button callback: jump to the quiz screen with this list chosen."""
+    st.session_state.update({"vv_section_choice": "quiz", "vv_quiz_mode": "mine", "vv_mine_list": list_name,
+                             "vv_run": None})
+
+
+def render_lists_section(c):
+    """📒 My Lists: make, rename and delete lists, add your own words, copy words between lists, test a list."""
+    names = list_names()
+    mine = load_mine()
+    counts = {n: sum(1 for m in mine if m["list"] == n) for n in names}
+    st.markdown("#### 📒 My Lists")
+    st.caption("Sort your words and phrases into lists, like Adventure or Non-chronological report. "
+               "Tap ➕ Add to list on any word in the Vault, the Writing Dojo or after marking.")
+    if st.session_state.get("vv_lists_saved_ok") is False:
+        st.caption("Teacher note: lists are only kept for this visit until vault_lists_setup.sql has been run in Supabase.")
+
+    with st.form("vv_new_list_form", clear_on_submit=True):
+        a, b = st.columns([3, 1], vertical_alignment="bottom")
+        new_name = a.text_input("Make a new list", max_chars=MAX_NAME, placeholder="e.g. Adventure, Non-chronological report")
+        made = b.form_submit_button("➕ Create list", use_container_width=True)
+    if made:
+        name, status = create_list(new_name)
+        if name is None:
+            st.warning(status)
+        else:
+            st.session_state["vv_list_view"] = name
+            st.session_state["vv_last_list"] = name
+            st.toast(f"“{name}” is ready!" if status == "created" else f"You already have “{name}”.")
+            st.rerun()
+
+    if st.session_state.get("vv_list_view") not in names:
+        st.session_state["vv_list_view"] = DEFAULT_LIST
+    pick_buttons("vv_lists_pick", [(n, f"{n} ({counts[n]})") for n in names], "vv_list_view", columns=3,
+                 default=DEFAULT_LIST)
+    current = st.session_state["vv_list_view"]
+    items = [m for m in mine if m["list"] == current]
+
+    st.markdown("---")
+    st.markdown(f"#### 📒 {html.escape(current)}")
+    top1, top2 = st.columns([2, 3])
+    top1.button(f"🎯 Test me on this list", key="vv_test_this", type="primary", use_container_width=True,
+                disabled=not items, on_click=_go_test, args=(current,))
+    top2.caption(f"{len(items)} saved. Words you know least come up first in the test." if items
+                 else "This list is empty. Add your own below, or tap ➕ Add to list on a word anywhere in the app.")
+
+    with st.form(f"vv_own_{_safe(current)}", clear_on_submit=True):
+        kind = st.radio("This is a", ["word", "phrase"], horizontal=True)
+        f1, f2, f3 = st.columns([1.3, 2, 2])
+        term = f1.text_input("Word or phrase")
+        meaning = f2.text_input("What it means")
+        example = f3.text_input("Example sentence (optional)")
+        if st.form_submit_button(f"➕ Add my own to “{current}”"):
+            if not (term.strip() and meaning.strip()):
+                st.warning("Type the word or phrase and what it means.")
             else:
-                st.warning(f"Type the {noun} and what it means.")
-    mine = [m for m in load_mine() if m["type"] == item_type]
-    if not mine:
-        st.caption(f"Your {plural} will appear here. Tap ➕ on any {noun} in the lists, in the Writing Dojo or after marking.")
-        return
-    by_genre = {}
-    for m in mine:
-        by_genre.setdefault(m["genre"], []).append(m)
-    for genre, entries in by_genre.items():
-        st.markdown(f'<div class="vv-group">{html.escape(genre_label(genre))}</div>', unsafe_allow_html=True)
-        for m in entries:
-            left, right = st.columns([5, 1])
+                is_new = not any(m["text"].lower() == term.strip().lower() for m in load_mine())
+                result = vault_add(kind, term, meaning, "My own", example, list_name=current)
+                if result == "added":
+                    if is_new and c.get("award_xp"):
+                        c["award_xp"](5)
+                    st.session_state["vv_last_list"] = current
+                    st.toast(f"Added “{term.strip()}”!")
+                    st.rerun()
+                else:
+                    st.info("That one is already in this list.")
+
+    if current != DEFAULT_LIST:
+        with st.expander("✏️ Rename or delete this list"):
+            with st.form(f"vv_rename_{_safe(current)}"):
+                renamed = st.text_input("New name", value=current, max_chars=MAX_NAME)
+                if st.form_submit_button("Rename"):
+                    ok, message = rename_list(current, renamed)
+                    if ok:
+                        st.session_state["vv_list_view"] = _clean_name(renamed)
+                        if st.session_state.get("vv_mine_list") == current:
+                            st.session_state["vv_mine_list"] = _clean_name(renamed)
+                        st.toast(message)
+                        st.rerun()
+                    else:
+                        st.warning(message)
+            sure = st.checkbox(f"Yes, delete “{current}” and the {len(items)} saved in it", key=f"vv_sure_{_safe(current)}")
+            if st.button("🗑️ Delete this list", key=f"vv_del_{_safe(current)}", disabled=not sure):
+                delete_list(current)
+                st.session_state["vv_list_view"] = DEFAULT_LIST
+                st.toast("List deleted.")
+                st.rerun()
+
+    for kind, title in (("word", "💎 Words"), ("phrase", "✨ Phrases")):
+        group = [m for m in items if m["type"] == kind]
+        if not group:
+            continue
+        st.markdown(f'<div class="vv-group">{title}</div>', unsafe_allow_html=True)
+        for m in group:
+            left, mid, right = st.columns([4, 1.5, 1.2])
             left.markdown(_card_html(m, status=True), unsafe_allow_html=True)
+            with mid:
+                add_button(c.get("award_xp"), m["type"], m["text"], m["meaning"], m["genre"], m["example"],
+                           key=f"vv_copy_{_safe(m['code'])}", label="📂 Copy to list")
             with right:
-                if st.button("🗑️ Remove", key=f"vv_rm_{item_type}_{m['code']}", use_container_width=True):
-                    vault_remove(m["text"])
+                if st.button("🗑️ Remove", key=f"vv_rm_{_safe(m['code'])}", use_container_width=True):
+                    vault_remove(m["text"], current)
                     st.rerun()
 
 
 def render_list_section(c, item_type):
+    """💎 Words and ✨ Key Phrases: the Vault's own lists by genre. Every entry has an add-to-list button."""
     plural = "words" if item_type == "word" else "phrases"
     level = _level_for(_band(c))
     items = [i for i in load_items() if i["type"] == item_type]
     shown_items = _for_level(items, level)
     groups = genre_groups(shown_items)
     state_key = f"vv_view_{item_type}"
-    mine_count = len([m for m in load_mine() if m["type"] == item_type])
 
-    special = [("__mine__", f"⭐ My {plural} ({mine_count})")]
-    if item_type == "word":
-        special.append(("__upgrades__", "🎨 Word upgrades"))
-    default = groups[0][1][0] if groups else "__mine__"
+    special = [("__upgrades__", "🎨 Word upgrades")] if item_type == "word" else []
+    default = groups[0][1][0] if groups else ("__upgrades__" if item_type == "word" else "")
     pick_buttons(f"vv_{item_type}_special", special, state_key, columns=3, default=default)
     for gi, (group_label, genres) in enumerate(groups):
         st.markdown(f'<div class="vv-group">{html.escape(group_label)}</div>', unsafe_allow_html=True)
@@ -405,9 +641,6 @@ def render_list_section(c, item_type):
     view = st.session_state.get(state_key, default)
 
     st.markdown("---")
-    if view == "__mine__":
-        _my_list(c, item_type)
-        return
     if view == "__upgrades__":
         _word_upgrades()
         return
@@ -417,7 +650,7 @@ def render_list_section(c, item_type):
     if not entries:
         st.info("Nothing here yet. Try another genre.")
     for item in entries:
-        left, right = st.columns([4.2, 1.3])
+        left, right = st.columns([4, 1.5])
         left.markdown(_card_html(item), unsafe_allow_html=True)
         with right:
             add_button(c.get("award_xp"), item_type, item["text"], item["meaning"], item["genre"], item["example"],
@@ -535,21 +768,22 @@ def _mastery(correct):
 
 
 def record_practice(run):
-    """After a quiz on the student's own list: update how often each item was practised and got right."""
-    sid, rows, touched = _student_id(), [], {}
+    """After a quiz on the student's own lists: update how often each word was practised and got right
+    (in every list that holds it)."""
+    sid, touched = _student_id(), {}
     for answer in run["answers"]:
         item = run["item_by_code"].get(answer.get("code"))
         if not item or not str(item.get("code", "")).startswith("mine:"):
             continue
-        item["seen"] = int(item.get("seen") or 0) + 1
-        item["correct"] = int(item.get("correct") or 0) + (1 if answer["correct"] else 0)
-        item["status"] = _mastery(item["correct"])
-        touched[item["code"]] = item
+        for row in item.get("rows") or [item]:
+            row["seen"] = int(row.get("seen") or 0) + 1
+            row["correct"] = int(row.get("correct") or 0) + (1 if answer["correct"] else 0)
+            row["status"] = _mastery(row["correct"])
+            touched[row["code"]] = row
     if sid and touched:
-        rows = [_row_for(sid, it) for it in touched.values()]
-        item_saved = _save_rows(rows)
+        saved = _save_rows([_row_for(sid, it) for it in touched.values()])
         for it in touched.values():
-            it["saved"] = item_saved
+            it["saved"] = saved
 
 
 def start_run(questions, label, mode, items_by_code=None, again=None):
@@ -636,24 +870,52 @@ def _setup_vault_quiz(c, level, universe):
             st.rerun()
 
 
+def _mine_pool(types, scope):
+    """Quiz material from the student's lists: one list (scope = its name) or all of them (scope = "*").
+    A word that sits in several lists is asked about once."""
+    merged = {}
+    for m in load_mine():
+        if m["type"] in types and m["meaning"] and (scope == "*" or m["list"] == scope):
+            merged.setdefault((m["type"], m["text"].lower()), []).append(m)
+    pool = []
+    for group in merged.values():
+        first = group[0]
+        pool.append({**first, "code": f"mine:{first['type']}:{first['text'].lower()}", "rows": group,
+                     "seen": max(int(g.get("seen") or 0) for g in group),
+                     "correct": max(int(g.get("correct") or 0) for g in group),
+                     "status": max((g.get("status") or "Learning" for g in group), key=lambda s: MASTERY_RANK.get(s, 0))})
+    return pool
+
+
 def _setup_mine_quiz(c, level, universe):
     st.caption("Questions come from the words and phrases you saved. The ones you know least come up first.")
-    qtype = pick_buttons("vv_mt", [("word", "💎 My words"), ("phrase", "✨ My phrases"), ("both", "🔀 Both")],
-                         "vv_mine_type", columns=3, default="word")
-    types = ("word", "phrase") if qtype == "both" else (qtype,)
-    mine = [m for m in load_mine() if m["type"] in types and m["meaning"]]
-    st.markdown(f"You have **{len(mine)}** saved to be quizzed on.")
-    if not mine:
-        st.info("Add some words or phrases first. Tap ➕ in the Words and Key Phrases lists, the Writing Dojo, or after marking.")
+    both = ("word", "phrase")
+    options = [("*", f"📚 All my lists ({len(_mine_pool(both, '*'))})")]
+    for name in list_names():
+        n = len(_mine_pool(both, name))
+        if n:
+            options.append((name, f"{name} ({n})"))
+    if st.session_state.get("vv_mine_list") not in dict(options):
+        st.session_state["vv_mine_list"] = "*"
+    scope = pick_buttons("vv_ms", options, "vv_mine_list", columns=3, default="*")
+    qtype = pick_buttons("vv_mt", [("word", "💎 Words"), ("phrase", "✨ Phrases"), ("both", "🔀 Both")],
+                         "vv_mine_type", columns=3, default="both")
+    types = both if qtype == "both" else (qtype,)
+    pool = _mine_pool(types, scope)
+    where = "all your lists" if scope == "*" else f"“{scope}”"
+    st.markdown(f"**{len(pool)}** to be quizzed on from {html.escape(where)}.")
+    if not pool:
+        st.info("Nothing saved here yet. Add words in the Words and Key Phrases lists, the Writing Dojo, or after marking, "
+                "then sort them in 📒 My Lists.")
         return
 
     def launch():
-        fresh = [m for m in load_mine() if m["type"] in types and m["meaning"]]
+        fresh = _mine_pool(types, scope)
         qs = build_quiz(fresh, universe + fresh, QUIZ_SIZE, allow_typing=(level == "upper"), weakest_first=True)
         by_code = {q["code"]: next(i for i in fresh if i["code"] == q["item_code"]) for q in qs}
-        start_run(qs, "My list quiz", "mine", by_code, again=launch)
+        start_run(qs, f"My lists quiz: {'all lists' if scope == '*' else scope}", "mine", by_code, again=launch)
 
-    if st.button("🎲 Start my list quiz", type="primary", use_container_width=True, key="vv_go_mine"):
+    if st.button("🎲 Start my lists quiz", type="primary", use_container_width=True, key="vv_go_mine"):
         launch()
         st.rerun()
 
@@ -699,7 +961,7 @@ def render_quiz_section(c):
 
     level = _level_for(_band(c))
     universe = _for_level(load_items(), level)
-    modes = [("bank", "📚 Vault quiz"), ("mine", "⭐ My list quiz")]
+    modes = [("bank", "📚 Vault quiz"), ("mine", "⭐ My lists quiz")]
     if c.get("ai_quiz"):
         modes.append(("ai", "🤖 AI quiz"))
     mode = pick_buttons("vv_mode", modes, "vv_quiz_mode", columns=3, default="bank")
@@ -726,12 +988,14 @@ def render_vocabulary_vault(c):
     """
     st.markdown(VAULT_CSS, unsafe_allow_html=True)
     st.markdown(HERO_HTML, unsafe_allow_html=True)
-    section = pick_buttons("vv_section", SECTIONS, "vv_section_choice", columns=3, default="words")
+    section = pick_buttons("vv_section", SECTIONS, "vv_section_choice", columns=4, default="words")
     st.markdown("---")
     if section == "words":
         render_list_section(c, "word")
     elif section == "phrases":
         render_list_section(c, "phrase")
+    elif section == "lists":
+        render_lists_section(c)
     else:
         render_quiz_section(c)
 
@@ -773,7 +1037,7 @@ def render_arena_suggestions(genre, age_band, key_prefix="arena", award_xp=None)
     if not picks:
         return
     st.markdown("### 🔑 Words and phrases to try next time")
-    st.caption("Tap ➕ to keep one in your list. You can practise them in the Vocabulary Vault.")
+    st.caption("Tap ➕ Add to list to keep one in a list of your choice. You can practise them in the Vocabulary Vault.")
     rows = [{"type": i["type"], "text": i["text"], "meaning": i["meaning"], "example": i.get("example", ""),
              "genre": i["genre"]} for i in picks]
     render_suggestion_table(rows, key_prefix, award_xp)

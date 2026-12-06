@@ -70,6 +70,30 @@ def compute_title(xp_points: int) -> str:
     return current
 
 
+def distinct_words(rows) -> list[dict]:
+    """One entry per word or phrase, even when it is saved in several of the student's lists.
+
+    The first row (the most recent when the rows are newest first) is kept for display, with
+    "lists" naming every list that holds it and the highest practice count.
+    """
+    merged = {}
+    for row in rows or []:
+        word = str(row.get("word_or_phrase") or "").strip()
+        if not word:
+            continue
+        key = word.lower()
+        list_name = str(row.get("list_name") or "").strip()
+        cur = merged.get(key)
+        if cur is None:
+            merged[key] = {**row, "lists": [list_name] if list_name else []}
+            continue
+        if list_name and list_name not in cur["lists"]:
+            cur["lists"].append(list_name)
+        if int(row.get("times_practiced") or 0) > int(cur.get("times_practiced") or 0):
+            cur["times_practiced"] = row.get("times_practiced")
+    return list(merged.values())
+
+
 def _parse_badges(raw_badges) -> list[dict]:
     if isinstance(raw_badges, list):
         return raw_badges
@@ -209,7 +233,7 @@ def _recalculate_title_and_badges(student_id: str) -> None:
     )
     vocab = (
         supabase.table("student_vocabulary")
-        .select("id")
+        .select("word_or_phrase")
         .eq("student_id", student_id)
         .execute()
         .data
@@ -219,7 +243,7 @@ def _recalculate_title_and_badges(student_id: str) -> None:
     total_logs = len(logs)
     marked_count = sum(1 for row in logs if row.get("activity_type") == "marked_item")
     quiz_count = sum(1 for row in logs if row.get("activity_type") == "quiz")
-    vocab_count = len(vocab)
+    vocab_count = len(distinct_words(vocab))   # a word in two lists counts once
 
     conditions = {
         "first_step": total_logs >= 1,
@@ -416,7 +440,7 @@ def get_student_dashboard_data(student_id: str) -> dict:
         "marked_history": [a for a in activities if a.get("activity_type") == "marked_item"],
         "quizzes": [a for a in activities if a.get("activity_type") == "quiz"],
         "lessons": [a for a in activities if a.get("activity_type") in ("lesson", "reading_practice")],
-        "vocabulary": vocab,
+        "vocabulary": distinct_words(vocab),
     }
 
 
