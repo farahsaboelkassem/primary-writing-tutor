@@ -3,6 +3,7 @@ import json
 import random
 import re
 import streamlit as st
+import streamlit.components.v1 as components
 
 # ============================================================================
 # THEME: "The Honey Hive" atmosphere (same job as the other UNIVERSE_CSS scenes)
@@ -1640,6 +1641,230 @@ def render_phonogram_explorer(supabase, grade_band: str):
                         st.write(ph["spelling_aid"])
 
 
+# ----------------------------------------------------------------------------
+# Listen-and-spell practice
+# ----------------------------------------------------------------------------
+# Wrong spellings used by the "pick the right spelling" style. Words not listed here
+# are simply typed instead.
+WRONG_SPELLINGS = {
+    "circus": ["sircus", "kircus", "cirkus"], "picnicking": ["picnicing", "picnicin", "pickniking"],
+    "giant": ["jiant", "gyant", "gient"], "gift": ["jift", "gifft", "gyft"],
+    "tray": ["trai", "trau", "trae"], "saw": ["sau", "sawe", "sor"],
+    "robot": ["robbot", "rowbot", "robbit"], "dinner": ["dinnar", "dinnur", "dinnir"],
+    "try": ["tri", "trie", "trye"], "fly": ["fli", "flie", "flye"],
+    "dismay": ["dismai", "dismey", "dismae"], "they": ["thay", "thei", "thae"],
+    "zebra": ["zeebra", "zebbra", "zebrah"], "panda": ["pandah", "pande", "panduh"],
+    "queen": ["kween", "cween", "qween"], "quit": ["kwit", "quitt", "qwit"],
+    "cape": ["kape", "caip", "cayp"], "home": ["hom", "hoam", "homme"],
+    "give": ["giv", "givv", "giff"], "blue": ["blu", "bloo", "bluee"],
+    "voice": ["voyce", "vois", "voise"], "cage": ["caje", "kage", "caige"],
+    "table": ["tabel", "tabul", "tabl"], "puddle": ["pudle", "puddel", "pudel"],
+    "planted": ["plantid", "plantd", "plantad"], "jumped": ["jumpt", "jumpd", "jumpped"],
+    "boxes": ["boxs", "boxez", "boxies"], "babies": ["babys", "babyes", "babeis"],
+    "badge": ["baje", "badg", "badje"], "zipper": ["zippar", "zipor", "zypper"],
+    "clinic": ["clinik", "clynic", "klinic"], "violin": ["vyolin", "violen", "viollin"],
+    "radius": ["radeus", "radious", "radias"], "ability": ["abilitie", "abiliti", "abillity"],
+    "bold": ["bowld", "bolld", "bould"], "pint": ["pynt", "piont", "pinte"],
+    "breathe": ["breeth", "breethe", "brethe"], "house": ["hous", "howse", "houss"],
+    "noticing": ["noticeing", "notiseing", "notising"], "courageous": ["couragous", "couragious", "courrageous"],
+    "beginning": ["begining", "beginnig", "beggining"], "opening": ["openning", "oppening", "opning"],
+    "business": ["bizness", "busines", "bisiness"], "studying": ["studing", "studdying", "studyeing"],
+    "confidential": ["confidenshal", "confidencial", "confidensial"], "physician": ["physitian", "phisician", "physican"],
+    "beautiful": ["beautifull", "beutiful", "beautyful"], "rough": ["rouf", "rouph", "rugh"],
+}
+
+PRACTICE_XP = 5
+
+
+def _practice_rounds(lesson, questions):
+    """The words to practise: the lesson's own examples, any optional 'practice_words', then
+    any words found in the old type-the-spelling questions. Question prompts/options are ignored."""
+    seen, rounds = set(), []
+
+    def add(word, syllables="", cue=""):
+        w = str(word or "").strip()
+        if not w or w.lower() in seen:
+            return
+        seen.add(w.lower())
+        rounds.append({"word": w, "syllables": str(syllables or ""), "cue": str(cue or "")})
+
+    for ex in _parse_json_field(lesson.get("say_to_spell_examples"), []):
+        if isinstance(ex, dict):
+            add(ex.get("word"), ex.get("syllables"), ex.get("cue"))
+    for pw in _parse_json_field(lesson.get("practice_words"), []):
+        if isinstance(pw, dict):
+            add(pw.get("word"), pw.get("syllables"), pw.get("cue"))
+        else:
+            add(pw)
+    for q in questions or []:
+        if q.get("question_type") == "fill_blank":
+            add(q.get("correct_answer"))
+    return rounds
+
+
+def _speak_widget(word: str, lang: str):
+    """Two buttons that read the word aloud with the browser's own voice (no files, no cost)."""
+    markup = """
+    <div style="display:flex;gap:.6rem;flex-wrap:wrap;font-family:'Nunito',Arial,sans-serif;">
+      <button id="say" style="flex:1;min-width:150px;padding:.7rem 1rem;font-size:1.1rem;font-weight:800;color:#fff;
+        background:#b0500a;border:0;border-bottom:4px solid #8a3f05;border-radius:14px;cursor:pointer;">🔊 Hear the word</button>
+      <button id="slow" style="flex:1;min-width:150px;padding:.7rem 1rem;font-size:1.1rem;font-weight:800;color:#8a3f05;
+        background:#fff3dc;border:2px solid #e0b46a;border-bottom:4px solid #e0b46a;border-radius:14px;cursor:pointer;">🐢 Say it slowly</button>
+    </div>
+    <div id="msg" style="margin-top:.4rem;color:#8f2b1b;font-family:Arial,sans-serif;font-size:.9rem;"></div>
+    <script>
+      const WORD = __WORD__, LANG = __LANG__;
+      function pickVoice() {
+        const vs = (window.speechSynthesis ? speechSynthesis.getVoices() : []);
+        const norm = v => (v.lang || "").replace("_", "-");
+        return vs.find(v => norm(v) === LANG) || vs.find(v => norm(v).startsWith("en")) || null;
+      }
+      function say(rate) {
+        if (!("speechSynthesis" in window)) {
+          document.getElementById("msg").textContent = "Sound is not available in this browser.";
+          return;
+        }
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(WORD);
+        u.lang = LANG; u.rate = rate;
+        const v = pickVoice(); if (v) u.voice = v;
+        speechSynthesis.speak(u);
+      }
+      document.getElementById("say").onclick = () => say(0.9);
+      document.getElementById("slow").onclick = () => say(0.5);
+      if ("speechSynthesis" in window) { speechSynthesis.getVoices(); }
+    </script>
+    """.replace("__WORD__", json.dumps(word)).replace("__LANG__", json.dumps(lang))
+    components.html(markup, height=96)
+
+
+def render_spelling_practice(supabase, lesson, user_id: str = None):
+    lesson_id = lesson["lesson_id"]
+    st.markdown("---")
+    st.subheader("🎧 Listen & Spell Practice")
+    st.caption("Otis says a word. Listen, then spell it. The word is never written on the screen!")
+
+    opt_a, opt_b = st.columns(2)
+    with opt_a:
+        accent = st.radio(
+            "Otis's voice:", ["🇺🇸 US", "🇬🇧 UK"], horizontal=True, key="sp_accent",
+        )
+    with opt_b:
+        style = st.radio(
+            "How will you answer?", ["⌨️ Type it", "👆 Pick it"], horizontal=True, key="sp_style",
+        )
+    lang = "en-US" if accent.startswith("🇺🇸") else "en-GB"
+    mode = "type" if style.startswith("⌨️") else "pick"
+
+    rounds = _practice_rounds(lesson, fetch_lesson_questions(supabase, lesson_id))
+    if not rounds:
+        st.info("No practice words are linked to this lesson yet.")
+        return
+
+    quiz_key = f"sp_listen_{lesson_id}_{mode}"
+    state = st.session_state.setdefault(
+        quiz_key, {"step": 0, "results": [], "feedback": None, "revealed": [], "awarded": False}
+    )
+    step, total = state["step"], len(rounds)
+
+    # ---------- finished: summary ----------
+    if step >= total:
+        score = sum(1 for r in state["results"] if r["correct"] and not r["revealed"])
+        xp_total = score * PRACTICE_XP
+        st.markdown(f"<div class='sp-stars'>{_stars(score / total)}</div>", unsafe_allow_html=True)
+        st.metric("Lesson Score", f"{score} / {total}", f"+{xp_total} XP")
+        for r in state["results"]:
+            if r["correct"] and not r["revealed"]:
+                st.success(f"✅ **{r['word']}**")
+            elif r["revealed"]:
+                st.info(f"👀 **{r['word']}** (you peeked, so no points for this one)")
+            else:
+                st.error(f"❌ You wrote `{r['typed'] or 'blank'}`. The word was **{r['word']}**.")
+        if not state["awarded"]:
+            state["awarded"] = True
+            _award_spelling_xp(supabase, user_id, lesson_id, score, total, xp_total)
+        if st.button("🔄 Practise again", key=f"{quiz_key}_again"):
+            for k in [k for k in st.session_state if str(k).startswith(f"{quiz_key}_")]:
+                st.session_state.pop(k, None)
+            st.session_state.pop(quiz_key, None)
+            st.rerun()
+        return
+
+    # ---------- one word at a time ----------
+    rnd = rounds[step]
+    word = rnd["word"]
+    st.progress(step / total, text=f"Word {step + 1} of {total}")
+
+    if state["feedback"] is None:
+        _speak_widget(word, lang)
+
+        with st.expander("💡 Need a hint? Say it in chunks"):
+            if rnd["syllables"]:
+                st.markdown(f"**Chunks:** `{rnd['syllables']}`")
+            if rnd["cue"]:
+                st.caption(rnd["cue"])
+            if not rnd["syllables"] and not rnd["cue"]:
+                st.caption("Say the word slowly and listen for each sound.")
+
+        options = None
+        if mode == "pick" and WRONG_SPELLINGS.get(word.lower()):
+            options = [word] + WRONG_SPELLINGS[word.lower()]
+            random.Random(f"{lesson_id}-{word}").shuffle(options)
+
+        with st.form(key=f"{quiz_key}_form_{step}"):
+            if options:
+                answer = st.radio(
+                    "Which spelling is correct?", options, index=None, key=f"{quiz_key}_ans_{step}",
+                )
+            else:
+                answer = st.text_input(
+                    "Type the word you heard:", key=f"{quiz_key}_ans_{step}",
+                    placeholder="Listen, then type the word...",
+                )
+            submitted = st.form_submit_button("✅ Check", use_container_width=True)
+
+        if submitted:
+            typed = str(answer or "").strip()
+            if not typed:
+                st.warning("Listen to the word first, then give your answer.")
+            else:
+                state["results"].append({
+                    "word": word, "typed": typed,
+                    "correct": typed.lower() == word.lower(),
+                    "revealed": step in state["revealed"],
+                })
+                state["feedback"] = state["results"][-1]
+                st.rerun()
+
+        if step in state["revealed"]:
+            st.info(f"The word is **{word}**. (No points for this one.)")
+        elif st.button("🔇 Sound not working? Show me the word", key=f"{quiz_key}_peek_{step}"):
+            state["revealed"].append(step)
+            st.rerun()
+        return
+
+    # ---------- feedback for this word ----------
+    fb = state["feedback"]
+    if fb["correct"]:
+        if fb["revealed"]:
+            st.info(f"**{word}** is right, but you peeked, so no points this time.")
+        else:
+            st.success(f"**Correct!** You spelled **{word}**. +{PRACTICE_XP} XP")
+    else:
+        st.error(f"**Not quite.** You wrote `{fb['typed']}`. The word was **{word}**.")
+    if rnd["syllables"]:
+        st.markdown(f"**Say it in chunks:** `{rnd['syllables']}`")
+    if rnd["cue"]:
+        st.caption(rnd["cue"])
+
+    label = "Next word ➡️" if step + 1 < total else "See my score 🏆"
+    if st.button(label, key=f"{quiz_key}_next_{step}", use_container_width=True):
+        state["step"] += 1
+        state["feedback"] = None
+        st.rerun()
+
+
+
 def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None):
     lessons = fetch_spelling_lessons(supabase, grade_band)
     if not lessons:
@@ -1685,92 +1910,7 @@ def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None):
                 with st.expander("🌍 US vs. UK Spelling Note"):
                     st.write(lesson["dialect_note"])
 
-    st.markdown("---")
-    st.subheader("🎯 Post-Lesson Practice Drill")
-
-    questions = fetch_lesson_questions(supabase, lesson_id)
-    if not questions:
-        st.warning("No practice questions linked to this lesson yet.")
-        return
-
-    quiz_key = f"sp_quiz_{lesson_id}"
-    if quiz_key not in st.session_state:
-        st.session_state[quiz_key] = {
-            "submitted": False,
-            "answers": {},
-        }
-
-    state = st.session_state[quiz_key]
-
-    with st.form(key=f"form_{lesson_id}"):
-        for idx, q in enumerate(questions, start=1):
-            qid = q["question_id"]
-            qtype = q["question_type"]
-            st.markdown(f"**Q{idx}. {q['prompt']}**")
-            if q.get("rule_note"):
-                st.caption(f"Level tag: {q['rule_note']}")
-
-            if qtype in ("mcq", "true_false"):
-                opts = list(_parse_json_field(q.get("options"), ["True", "False"]))
-                if qtype == "mcq":
-                    # Same shuffle every time for a question, so the right answer is not always first
-                    random.Random(str(qid)).shuffle(opts)
-                choice = st.radio(
-                    f"Select answer for Q{idx}:",
-                    opts,
-                    index=None,  # nothing is pre-selected
-                    key=f"ans_{qid}",
-                    label_visibility="collapsed",
-                )
-                state["answers"][qid] = choice
-            else:
-                typed = st.text_input(
-                    f"Type your spelling for Q{idx}:",
-                    key=f"ans_{qid}",
-                    placeholder="Type the word carefully...",
-                )
-                state["answers"][qid] = typed.strip()
-
-            st.write("")
-
-        submitted = st.form_submit_button("✅ Check My Spelling", use_container_width=True)
-        if submitted:
-            missing = [
-                i for i, q in enumerate(questions, start=1)
-                if not str(state["answers"].get(q["question_id"]) or "").strip()
-            ]
-            if missing:
-                state["submitted"] = False
-                st.warning("Answer every question first. Still to do: Q" + ", Q".join(str(i) for i in missing))
-            else:
-                state["submitted"] = True
-
-    if state["submitted"]:
-        score = 0
-        xp_total = 0
-        for idx, q in enumerate(questions, start=1):
-            qid = q["question_id"]
-            user_ans = str(state["answers"].get(qid, "")).strip().lower()
-            correct = str(q["correct_answer"]).strip().lower()
-
-            if user_ans == correct:
-                score += 1
-                xp_total += int(q.get("xp_value", 5))
-                st.success(f"**Q{idx}: Correct!** (`{q['correct_answer']}`) — {q.get('explanation', '')}")
-            else:
-                st.error(
-                    f"**Q{idx}: Not quite.** You wrote `{state['answers'].get(qid, '') or 'blank'}` | "
-                    f"Correct spelling: **`{q['correct_answer']}`** — {q.get('explanation', '')}"
-                )
-
-        st.metric("Lesson Score", f"{score} / {len(questions)}", f"+{xp_total} XP")
-        _award_spelling_xp(supabase, user_id, lesson_id, score, len(questions), xp_total)
-
-        if st.button("🔄 Reset Practice Drill", key=f"reset_{lesson_id}"):
-            for q in questions:
-                st.session_state.pop(f"ans_{q['question_id']}", None)  # clear the chosen answers too
-            del st.session_state[quiz_key]
-            st.rerun()
+    render_spelling_practice(supabase, lesson, user_id=user_id)
 
 
 def render_spelling_arena(supabase=None, user_id: str = None, **kwargs):
