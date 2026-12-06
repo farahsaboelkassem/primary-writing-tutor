@@ -1429,25 +1429,53 @@ def _media_url(_supabase, folder: str, filename: str):
         return None
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def _url_exists(url: str) -> bool:
+    """True if the file at a public URL really exists (works without any Storage policy)."""
+    import urllib.request
+    try:
+        req = urllib.request.Request(url, method="HEAD")
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
+def _find_media(supabase, folder: str, prefix: str, exts: tuple, num: int):
+    stem = f"{prefix}{num:02d}"
+    if MEDIA_BUCKET_IS_PUBLIC:
+        # Public bucket: build the link and check the file is really there.
+        # (Listing a folder needs a Storage policy even on public buckets, so we avoid it.)
+        if supabase is None:
+            return None
+        for ext in exts:
+            try:
+                url = supabase.storage.from_(MEDIA_BUCKET).get_public_url(f"{folder}/{stem}{ext}")
+            except Exception as exc:
+                print(f"[inky] spelling media: no public url for {folder}/{stem}{ext}: {exc}")
+                return None
+            if isinstance(url, str) and url.endswith("?"):
+                url = url[:-1]
+            if url and _url_exists(url):
+                return url
+        return None
+    # Private bucket: list the folder, then make a signed link.
+    name = _list_media_folder(supabase, folder).get(stem)
+    if name and name.lower().endswith(exts):
+        return _media_url(supabase, folder, name)
+    return None
+
+
 def get_lesson_media(supabase, lesson_number) -> dict:
     """Return {'image': url or None, 'clip': url or None} for a lesson number."""
     try:
         num = int(lesson_number)
     except (TypeError, ValueError):
         return {"image": None, "clip": None}
-    result = {}
-    for key, folder, prefix, exts in (
-        ("image", IMAGE_FOLDER, IMAGE_PREFIX, IMAGE_EXTS),
-        ("clip", CLIP_FOLDER, CLIP_PREFIX, CLIP_EXTS),
-    ):
-        files = _list_media_folder(supabase, folder)
-        stem = f"{prefix}{num:02d}"
-        name = files.get(stem)
-        if name and name.lower().endswith(exts):
-            result[key] = _media_url(supabase, folder, name)
-        else:
-            result[key] = None
-    return result
+    return {
+        "image": _find_media(supabase, IMAGE_FOLDER, IMAGE_PREFIX, IMAGE_EXTS, num),
+        "clip": _find_media(supabase, CLIP_FOLDER, CLIP_PREFIX, CLIP_EXTS, num),
+    }
 
 
 def _coming_soon(icon: str, label: str):
