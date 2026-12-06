@@ -1392,8 +1392,9 @@ def fetch_lesson_questions(_supabase, lesson_id: str):
 MEDIA_BUCKET = "spelling-media"   # <-- change to your bucket's name
 IMAGE_FOLDER = "images"           # <-- change to your picture folder's name
 CLIP_FOLDER = "clips"             # <-- change to your clip folder's name
-IMAGE_PREFIX, IMAGE_EXTS = "i", (".jpg", ".jpeg")
-CLIP_PREFIX, CLIP_EXTS = "cl", (".mp4",)
+# Storage file names are case-sensitive, so every spelling of the extension is tried.
+IMAGE_PREFIX, IMAGE_EXTS = "i", (".jpg", ".JPG", ".jpeg", ".JPEG")
+CLIP_PREFIX, CLIP_EXTS = "cl", (".mp4", ".MP4")
 MEDIA_BUCKET_IS_PUBLIC = True     # False -> short-lived signed links are used instead
 
 
@@ -1461,7 +1462,7 @@ def _find_media(supabase, folder: str, prefix: str, exts: tuple, num: int):
         return None
     # Private bucket: list the folder, then make a signed link.
     name = _list_media_folder(supabase, folder).get(stem)
-    if name and name.lower().endswith(exts):
+    if name and name.lower().endswith(tuple(e.lower() for e in exts)):
         return _media_url(supabase, folder, name)
     return None
 
