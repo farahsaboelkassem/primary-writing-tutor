@@ -108,6 +108,15 @@ button[data-baseweb="tab"][aria-selected="true"] p { color: var(--accent-dark); 
 .sp-result code { background: rgba(255,255,255,.7); border-radius: 8px; padding: .05rem .4rem; font-weight: 800; }
 .sp-stars { font-size: 1.7rem; letter-spacing: .1em; }
 
+/* Lesson picture / clip slots */
+.sp-media-soon {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem;
+  min-height: 190px; text-align: center; background: var(--accent-soft); color: var(--accent-dark);
+  border: 2px dashed var(--line); border-radius: 16px; padding: 1rem; font-weight: 800;
+}
+.sp-media-soon .sp-media-soon-icon { font-size: 2.2rem; line-height: 1; }
+.sp-media-soon .sp-media-soon-sub { font-weight: 600; font-size: .85rem; color: var(--muted); }
+
 /* Suffix flowchart */
 .sp-flow { display: flex; gap: .9rem; align-items: flex-start; background: #fff; border: 1.5px solid var(--line); border-radius: 16px; padding: .85rem 1rem; margin: .1rem 0 .55rem; }
 .sp-flow-num {
@@ -1376,6 +1385,94 @@ def fetch_lesson_questions(_supabase, lesson_id: str):
 
 
 # ----------------------------------------------------------------------------
+# Lesson pictures & clips (Supabase Storage)
+# ----------------------------------------------------------------------------
+# Bucket layout:   <MEDIA_BUCKET>/<IMAGE_FOLDER>/i01.jpg   (picture for lesson 1)
+#                  <MEDIA_BUCKET>/<CLIP_FOLDER>/cl01.mp4   (clip for lesson 1)
+MEDIA_BUCKET = "spelling-media"   # <-- change to your bucket's name
+IMAGE_FOLDER = "images"           # <-- change to your picture folder's name
+CLIP_FOLDER = "clips"             # <-- change to your clip folder's name
+IMAGE_PREFIX, IMAGE_EXTS = "i", (".jpg", ".jpeg")
+CLIP_PREFIX, CLIP_EXTS = "cl", (".mp4",)
+MEDIA_BUCKET_IS_PUBLIC = True     # False -> short-lived signed links are used instead
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _list_media_folder(_supabase, folder: str) -> dict:
+    """One call per folder: {lowercase file stem: real file name}. Empty if anything goes wrong."""
+    if _supabase is None:
+        return {}
+    try:
+        items = _supabase.storage.from_(MEDIA_BUCKET).list(folder, {"limit": 1000}) or []
+    except Exception as exc:
+        print(f"[inky] spelling media: could not list '{folder}': {exc}")
+        return {}
+    found = {}
+    for item in items:
+        name = str(item.get("name", ""))
+        stem, dot, _ext = name.rpartition(".")
+        if dot and stem:
+            found[stem.lower()] = name
+    return found
+
+
+def _media_url(_supabase, folder: str, filename: str):
+    path = f"{folder}/{filename}"
+    try:
+        bucket = _supabase.storage.from_(MEDIA_BUCKET)
+        if MEDIA_BUCKET_IS_PUBLIC:
+            return bucket.get_public_url(path)
+        signed = bucket.create_signed_url(path, 3600)
+        return signed.get("signedURL") or signed.get("signedUrl")
+    except Exception as exc:
+        print(f"[inky] spelling media: no link for '{path}': {exc}")
+        return None
+
+
+def get_lesson_media(supabase, lesson_number) -> dict:
+    """Return {'image': url or None, 'clip': url or None} for a lesson number."""
+    try:
+        num = int(lesson_number)
+    except (TypeError, ValueError):
+        return {"image": None, "clip": None}
+    result = {}
+    for key, folder, prefix, exts in (
+        ("image", IMAGE_FOLDER, IMAGE_PREFIX, IMAGE_EXTS),
+        ("clip", CLIP_FOLDER, CLIP_PREFIX, CLIP_EXTS),
+    ):
+        files = _list_media_folder(supabase, folder)
+        stem = f"{prefix}{num:02d}"
+        name = files.get(stem)
+        if name and name.lower().endswith(exts):
+            result[key] = _media_url(supabase, folder, name)
+        else:
+            result[key] = None
+    return result
+
+
+def _coming_soon(icon: str, label: str):
+    _html(
+        f'''<div class="sp-media-soon"><div class="sp-media-soon-icon">{icon}</div>
+        <div>{html.escape(label)}</div><div class="sp-media-soon-sub">Coming soon</div></div>'''
+    )
+
+
+def _render_lesson_media(supabase, lesson):
+    media = get_lesson_media(supabase, lesson.get("lesson_number"))
+    col_img, col_clip = st.columns(2)
+    with col_img:
+        if media["image"]:
+            st.image(media["image"], use_container_width=True)
+        else:
+            _coming_soon("🖼️", "Picture")
+    with col_clip:
+        if media["clip"]:
+            st.video(media["clip"])
+        else:
+            _coming_soon("🎬", "Clip")
+
+
+# ----------------------------------------------------------------------------
 # Small helpers
 # ----------------------------------------------------------------------------
 def _md_inline(text) -> str:
@@ -1504,6 +1601,8 @@ def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None):
         st.caption(f"**Rules Covered:** {', '.join(rules)}  |  **Target Level:** {lesson['target_grade']}")
         st.info(f"**The Logic Rule:** {lesson['rule_statement']}")
         st.markdown(f"**Otis's Coach Tip:** {lesson['otis_tip']}")
+
+        _render_lesson_media(supabase, lesson)
 
         examples = _parse_json_field(lesson.get("say_to_spell_examples"), [])
         if examples:
