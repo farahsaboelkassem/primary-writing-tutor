@@ -1502,7 +1502,7 @@ def render_block_checklist(subgenre: str, age_band: str, target_blocks):
 from lesson_hub import render_hub
 from question_bank import bank_questions, bank_record
 from vocabulary_vault import render_vocabulary_vault, render_guide_extras, render_arena_suggestions
-from vocab_coach import clean_vocab_coach, render_vocab_coach, vocab_coach_prompt
+from vocab_coach import clean_vocab_coach, ensure_coach, render_vocab_coach, vocab_coach_prompt
 try:
     from language_lessons import LEVELS as LANGUAGE_LEVELS
 except Exception as _la_exc:  # keep the rest of the app working if the file is missing
@@ -2128,10 +2128,10 @@ elif nav == "🏟️ Marking Arena":
                         temperature=0.4,
                         budget=40,
                     )
-                    res["vocab_coach"] = clean_vocab_coach(coach_raw, coach_text)
+                    res["vocab_coach"] = ensure_coach(clean_vocab_coach(coach_raw, coach_text), coach_text)
                 except Exception as coach_exc:
-                    ilog(f"[inky] vocabulary coach failed, using the generic list: {coach_exc}")
-                    res.pop("vocab_coach", None)
+                    ilog(f"[inky] vocabulary coach failed, using the built-in backup: {coach_exc}")
+                    res["vocab_coach"] = ensure_coach({}, coach_text)
             res.pop("vocab_pending", None)
             st.session_state["last_marking"] = res
 
