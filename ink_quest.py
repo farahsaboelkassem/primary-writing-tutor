@@ -272,10 +272,10 @@ def _xp_today(db, student_id):
     try:
         start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
         rows = (
-            db.table("student_activity_log").select("xp_earned,created_at").eq("student_id", student_id)
-            .eq("activity_type", "game").execute().data or []
+            db.table("student_activity_log").select("xp_earned").eq("student_id", student_id)
+            .eq("activity_type", "game").gte("created_at", start).execute().data or []
         )
-        return sum(int(r.get("xp_earned") or 0) for r in rows if str(r.get("created_at", "")) >= start)
+        return sum(int(r.get("xp_earned") or 0) for r in rows)
     except Exception as exc:
         print(f"[inky] ink-quest: could not check today's game XP: {exc}")
         return 0

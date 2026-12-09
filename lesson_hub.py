@@ -294,15 +294,32 @@ def results(c, level_key, lesson, pool, run):
             if score / max(total, 1) > cur["best"] / max(cur["total"], 1):
                 cur["best"], cur["total"] = score, total
         done = st.session_state.setdefault(c["done_key"], [])
-        if lesson["id"] not in done:  # XP only the first time through each lesson
+        first_time = lesson["id"] not in done   # XP only the first time through each lesson
+        if lesson["id"] not in done:
             done.append(lesson["id"])
-            gained = 10 + score * 2
-            badge_name, badge_after = c.get("badge", (None, 0))
-            c["award_xp"](gained, badge_name if badge_name and len(done) >= badge_after else None)
-            if c.get("log"):
-                c["log"]("quiz", c["section"], str(lesson.get("title") or lesson["id"]),
-                         score_or_grade=f"{score}/{total}", genre_or_skill=str(level_key), xp_earned=gained)
-            run["xp_message"] = f"+{gained} XP for finishing this lesson for the first time!"
+        if first_time and c.get("already_done"):  # the account remembers lessons finished on an earlier visit
+            try:
+                first_time = not c["already_done"](lesson)
+            except Exception as exc:
+                print(f"[inky] could not check earlier lessons: {exc}")
+        gained = (10 + score * 2) if first_time else 0
+        if c.get("log"):  # every attempt is logged, so Home to-dos tick off even when it is a repeat
+            c["log"]("quiz", c["section"], str(lesson.get("title") or lesson["id"]),
+                     score_or_grade=f"{score}/{total}", genre_or_skill=str(level_key), xp_earned=gained)
+        badge_name, badge_after = c.get("badge", (None, 0))
+        badge = None
+        if badge_name:
+            count = len(done)
+            if c.get("completed_count"):
+                try:
+                    count = max(count, int(c["completed_count"]()))
+                except Exception as exc:
+                    print(f"[inky] could not count finished lessons: {exc}")
+            badge = badge_name if count >= badge_after else None
+        if gained or badge:
+            c["award_xp"](gained, badge)
+        run["xp_message"] = (f"+{gained} XP for finishing this lesson for the first time!" if gained else
+                             "No new XP this time (XP is for the first time you finish a lesson), but your practice still counts!")
         if c.get("record_answers"):  # remember which questions were seen, so the next run is fresh
             try:
                 c["record_answers"](lesson, run["answers"])
@@ -398,6 +415,8 @@ def render_hub(c):
       stage      function returning the student's school stage text (optional)
       question_source  function(lesson) -> list of questions for a fresh run, or None (optional)
       record_answers   function(lesson, answers) that remembers what was seen (optional)
+      already_done     function(lesson) -> True if the student finished this lesson on an earlier visit (optional)
+      completed_count  function() -> how many different lessons the student has finished, for the badge (optional)
       missing    message to show if the lessons file could not be loaded
     """
     levels = c.get("levels")

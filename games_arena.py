@@ -69,6 +69,23 @@ def _bridge_supabase(db):
         st.session_state["supabase"] = db
 
 
+def _game_award(game, db, student_id, award_xp, log_activity):
+    """The XP function the mini-games use. Games share ONE daily limit, counted from the child's account
+    (so refreshing the page cannot reset it), and every payment is written to their activity log."""
+    def pay(points, badge=None):
+        if not callable(award_xp):
+            return 0
+        left = max(0, ink_quest.DAILY_GAME_XP - ink_quest._xp_today(db, student_id))
+        n = min(int(points), left)
+        if n <= 0:
+            return 0
+        award_xp(n)
+        if callable(log_activity):
+            log_activity("game", "Game Arena", game["title"], genre_or_skill=game["id"], xp_earned=n)
+        return n
+    return pay
+
+
 def _render_game(game, db, student_id, age_band, award_xp, log_activity):
     if game["id"] == "ink_quest":
         ink_quest.render_ink_quest(db, student_id, age_band, award_xp=award_xp, log_activity=log_activity)
@@ -79,7 +96,8 @@ def _render_game(game, db, student_id, age_band, award_xp, log_activity):
         st.error("This game can't load right now. Please try another one!")
         st.caption(f"Teacher note: {type(exc).__name__}: {exc}")
         return
-    render(age_band=age_band, award_xp=award_xp, student_id=student_id, log_activity=log_activity)
+    render(age_band=age_band, award_xp=_game_award(game, db, student_id, award_xp, log_activity),
+           student_id=student_id, log_activity=log_activity)
 
 
 def render_games_arena(db, student_id, age_band, bubble=None, award_xp=None, log_activity=None):
@@ -112,7 +130,7 @@ def render_games_arena(db, student_id, age_band, bubble=None, award_xp=None, log
                     unsafe_allow_html=True,
                 )
         st.caption(f"You can earn up to {ink_quest.DAILY_GAME_XP} bonus XP from games each day "
-                   f"(so far today: {gc.xp_earned_today()}). The lessons are still the best way to build your skills!")
+                   f"(so far today: {max(gc.xp_earned_today(), ink_quest._xp_today(db, student_id))}). The lessons are still the best way to build your skills!")
         return
 
     st.button("← Back to all games", key="games_back", on_click=_close)

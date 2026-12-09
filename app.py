@@ -1,6 +1,7 @@
 """The Writing Adventure - Base Streamlit App, UI, Database & API Routing"""
 
 import base64
+import hashlib
 import html
 from datetime import datetime
 from io import BytesIO
@@ -93,14 +94,21 @@ from safeguarding import (
     blocked_for, check_model_flags, clear_block, is_overridden, render_block, set_block, take_force,
 )
 from auth_progress import (
+    TITLE_TIERS,
+    _parse_badges,
+    add_xp,
+    badge_label,
+    distinct_logged_titles,
+    get_student_dashboard_data,
+    grant_badge,
+    log_student_activity,
+    logged_before,
     render_auth_page,
     render_profile_progress_tab,
     sign_out_student,
-    get_student_dashboard_data,
-    log_student_activity,
     upsert_student_vocabulary,
-    add_xp,
 )
+from xp_rules import cap_left, once_today
 
 profile = st.session_state.get("student_profile")
 
@@ -1151,7 +1159,6 @@ def init_state():
         "student_name": (st.session_state.get("student_profile") or {}).get("display_name", ""),
         "age_band": AGE_BANDS[0],
         "xp": 0,
-        "badges": ["🌱 First Steps"],
         "local_history": [],
         "local_vocab": [
             {"word": "reluctant", "meaning": "unwilling and hesitant to do something",
@@ -1178,18 +1185,39 @@ def init_state():
 
 
 def award_xp(points, badge=None):
-    st.session_state["xp"] += points
+    """Add XP to the student's account (the one true XP total) and give any badge for it.
+
+    points can be 0 when only a badge is being given. badge is a label such as "🧱 Block Builder", or a list of
+    them. Badges are saved to the account, and badges that depend only on total XP (Rising Author and so on)
+    are given by add_xp. Returns the XP added."""
     try:
-        add_xp(points)  # save to the student's account, so the XP never restarts
-    except Exception as exc:
-        print(f"[inky] could not save XP to the account: {exc}")
-    if badge and badge not in st.session_state["badges"]:
-        st.session_state["badges"].append(badge)
-    xp = st.session_state["xp"]
-    if xp >= 100 and "⭐ Rising Author" not in st.session_state["badges"]:
-        st.session_state["badges"].append("⭐ Rising Author")
-    if xp >= 250 and "🏆 Master Storyteller" not in st.session_state["badges"]:
-        st.session_state["badges"].append("🏆 Master Storyteller")
+        points = max(0, int(points or 0))
+    except (TypeError, ValueError):
+        points = 0
+    if points:
+        saved = False
+        try:
+            saved = add_xp(points)  # save to the student's account, so the XP never restarts
+        except Exception as exc:
+            print(f"[inky] could not save XP to the account: {exc}")
+        if saved:
+            st.session_state["xp"] = int((st.session_state.get("student_profile") or {}).get("xp_points") or 0)
+        else:
+            st.session_state["xp"] = int(st.session_state.get("xp", 0)) + points
+    if badge:
+        for label in ([badge] if isinstance(badge, str) else list(badge)):
+            try:
+                grant_badge(label)
+            except Exception as exc:
+                print(f"[inky] could not save badge {label}: {exc}")
+    return points
+
+
+def _badge_chip(b, big=False):
+    """One badge as a small chip (safe to put in HTML)."""
+    style = ' style="font-size:1rem;"' if big else ""
+    desc = html.escape(str(b.get("description", ""))) if isinstance(b, dict) else ""
+    return f'<span class="badge-chip"{style} title="{desc}">{html.escape(badge_label(b))}</span>'
 
 
 def safe_log_activity(*args, **kwargs):
@@ -1212,23 +1240,18 @@ def safe_save_vocab(*args, **kwargs):
 
 
 def level_info(xp):
-    levels = [
-        (0, "Apprentice Scribe"),
-        (60, "Word Explorer"),
-        (140, "Paragraph Builder"),
-        (250, "Story Crafter"),
-        (400, "Grand Wordsmith"),
-    ]
-    current_name = levels[0][1]
-    next_threshold = levels[1][0]
-    prev_threshold = 0
-    for idx, (thresh, name) in enumerate(levels):
+    """(rank name, % of the way to the next rank, XP needed for the next rank or None at the top).
+    Uses the same ranks as the account's title (auth_progress.TITLE_TIERS), so the sidebar, Home and Progress agree."""
+    idx = 0
+    for i, (thresh, _name) in enumerate(TITLE_TIERS):
         if xp >= thresh:
-            current_name = name
-            prev_threshold = thresh
-            next_threshold = levels[idx + 1][0] if idx + 1 < len(levels) else thresh + 150
+            idx = i
+    name = TITLE_TIERS[idx][1]
+    if idx + 1 >= len(TITLE_TIERS):
+        return name, 100, None
+    prev_threshold, next_threshold = TITLE_TIERS[idx][0], TITLE_TIERS[idx + 1][0]
     pct = min(100, int(((xp - prev_threshold) / max(1, next_threshold - prev_threshold)) * 100))
-    return current_name, pct, next_threshold
+    return name, pct, next_threshold
 
 
 def personal_instruction():
@@ -1528,6 +1551,8 @@ def render_language_arts():
         "stage": lambda: st.session_state.get("age_band", ""),
         "question_source": bank_questions,
         "record_answers": bank_record,
+        "already_done": lambda lesson: logged_before("Language Arts", str(lesson.get("title") or lesson["id"]), "quiz"),
+        "completed_count": lambda: distinct_logged_titles("Language Arts"),
         "missing": "The language lessons file is missing. Put language_lessons.py in the same folder as app.py, then restart the app.",
     })
 
@@ -1555,6 +1580,8 @@ def render_grammar():
         "question_source": bank_questions,
         "record_answers": bank_record,
         "back_label": "📚 Back to topic",
+        "already_done": lambda lesson: logged_before("Grammar & Punctuation", str(lesson.get("title") or lesson["id"]), "quiz"),
+        "completed_count": lambda: distinct_logged_titles("Grammar & Punctuation"),
         "missing": "The grammar lessons file is missing. Put grammar_lessons.py in the same folder as app.py, then restart the app.",
     })
 
@@ -1728,7 +1755,8 @@ elif nav == "🥋 The Writing Dojo":
                         temperature=0.8,
                     )
                     st.session_state[whole_prompt_key] = idea
-                    award_xp(5)
+                    if once_today(f"dojo_prompt:{state_prefix}"):   # XP once a day for each kind of writing
+                        award_xp(5)
                 except Exception as exc:
                     st.error(friendly_error(exc))
 
@@ -1824,7 +1852,8 @@ elif nav == "🥋 The Writing Dojo":
                                     temperature=0.65,
                                 )
                                 st.session_state[guide_key] = guide_data
-                                award_xp(5)
+                                if once_today(f"dojo_help:{step_slug}"):
+                                    award_xp(5)
                             except Exception as exc:
                                 st.error(friendly_error(exc))
 
@@ -1877,7 +1906,8 @@ elif nav == "🥋 The Writing Dojo":
                                             temperature=0.6,
                                         )
                                         st.session_state[fb_key] = fb
-                                        award_xp(10, "🧱 Block Builder")
+                                        # XP once a day for each part; the badge is given the first time
+                                        award_xp(10 if once_today(f"dojo_fb:{step_slug}") else 0, "🧱 Block Builder")
                                     except Exception as exc:
                                         print(f"[inky] block feedback failed: {exc}")
                                         st.error("Inky couldn't read that just now. Please try again in a moment.")
@@ -1936,7 +1966,8 @@ elif nav == "🏟️ Marking Arena":
                 try:
                     transcript = transcribe_handwriting(photos)
                     st.session_state["arena_text"] = transcript
-                    award_xp(10)
+                    if once_today("arena_transcribe"):
+                        award_xp(10)
                     st.success("Handwriting transcribed below! Check it and click Mark My Writing.")
                 except Exception as exc:
                     print(f"[inky] transcription failed: {exc}")
@@ -2051,14 +2082,27 @@ elif nav == "🏟️ Marking Arena":
                                 "feedback": summary_fb,
                             }
                             st.session_state["local_history"].insert(0, entry)
-                            badge = "🏅 First Arena Score"
-                            if total_score >= 20:
-                                badge = "🌟 High Flyer (20+/25)"
-                            award_xp(15 + total_score, badge)
+                            badges = ["🏅 First Arena Score"] + (["🌟 High Flyer (20+/25)"] if total_score >= 20 else [])
+                            # No XP for marking the exact same words again, and a daily limit so marking can't be farmed.
+                            text_hash = hashlib.sha1(writing_text.strip().encode("utf-8")).hexdigest()
+                            seen_texts = st.session_state.setdefault("marked_text_hashes", [])
+                            repeat = text_hash in seen_texts
+                            if not repeat:
+                                seen_texts.append(text_hash)
+                            xp_wanted = 15 + total_score
+                            xp_gain = 0 if repeat else min(xp_wanted, cap_left("Marking Arena"))
+                            result["xp_gain"] = xp_gain
+                            result["xp_note"] = (
+                                "This exact writing was marked before, so there is no new XP. Improve it and mark it again to earn XP!"
+                                if repeat else
+                                ("You have reached today's Marking Arena XP limit. Come back tomorrow for more!"
+                                 if xp_gain < xp_wanted else "")
+                            )
+                            award_xp(xp_gain, badges)
                             safe_log_activity(
                                 "marked_item", "Marking Arena", str(arena_subgenre or rubric_key),
                                 score_or_grade=f"{total_score}/25", genre_or_skill=str(arena_genre),
-                                xp_earned=15 + total_score,
+                                xp_earned=xp_gain,
                                 details={
                                     "age_band": age_band,
                                     "subgenre": str(arena_subgenre or rubric_key),
@@ -2096,6 +2140,10 @@ elif nav == "🏟️ Marking Arena":
 
     res = st.session_state.get("last_marking")
     if res:
+        if res.get("xp_gain"):
+            st.caption(f"⭐ +{res['xp_gain']} XP for this piece")
+        if res.get("xp_note"):
+            st.caption("⭐ " + str(res["xp_note"]))
         render_marking_feedback(res, rubric_key, age_band)
         render_book_note(res)
 
@@ -2152,7 +2200,7 @@ elif nav == "🏟️ Marking Arena":
 # VIEW: READING
 # ==================================================================
 elif nav == "📖 Reading":
-    render_reading_section(bubble=render_inky_bubble)
+    render_reading_section(bubble=render_inky_bubble, award_xp=award_xp, log=safe_log_activity)
 
 # ==================================================================
 # VIEW 3: VOCABULARY & LANGUAGE
@@ -2211,7 +2259,7 @@ elif nav == NAV_SPELLING:
     )
 
 elif nav == "🏆 Progress & Badges":
-    from auth_progress import get_student_dashboard_data, compute_title, _parse_badges, refresh_student_profile
+    from auth_progress import compute_title, refresh_student_profile
 
     try:
         profile = refresh_student_profile() or profile
@@ -2237,13 +2285,7 @@ elif nav == "🏆 Progress & Badges":
     if not badges:
         st.info("No badges earned yet! Complete writing marks, vocabulary practice, or quizzes to unlock your first badge.")
     else:
-        st.markdown(
-            "".join(
-                f'<span class="badge-chip" style="font-size:1rem;" title="{b.get("description", "")}">{b.get("name", b)}</span>'
-                for b in badges
-            ),
-            unsafe_allow_html=True,
-        )
+        st.markdown("".join(_badge_chip(b, big=True) for b in badges), unsafe_allow_html=True)
 
     render_writing_book(
         get_db(), profile, labels=CATEGORY_LABELS, icons=CATEGORY_ICONS, maxes=RUBRICS["Fiction (Story)"]["max"],
@@ -2324,21 +2366,22 @@ elif nav == "🏆 Progress & Badges":
     render_parent_reports(get_db(), profile)
 
 with xp_panel.container():
-    live_xp = int(st.session_state["xp"])
+    live_profile = st.session_state.get("student_profile") or profile
+    live_xp = max(int(st.session_state["xp"]), int(live_profile.get("xp_points") or 0))
     lvl_name, pct, next_xp = level_info(live_xp)
     st.markdown("---")
-    st.markdown(f"**Title:** {(st.session_state.get('student_profile') or profile).get('current_title', 'Novice Scribbler')}")
     st.markdown(f"### ✨ {lvl_name}")
     st.markdown(
         f'<div class="xp-bar-wrap"><div class="xp-bar-fill" style="width:{pct}%;"></div></div>',
         unsafe_allow_html=True,
     )
-    st.caption(f"{live_xp} XP  •  Next rank at {next_xp} XP")
+    st.caption(f"{live_xp} XP  •  " + (f"Next rank at {next_xp} XP" if next_xp else "Top rank reached!"))
     st.markdown("### 🏅 Badges")
-    st.markdown(
-        "".join(f'<span class="badge-chip">{b}</span>' for b in st.session_state["badges"]),
-        unsafe_allow_html=True,
-    )
+    earned_badges = _parse_badges(live_profile.get("badges"))
+    if earned_badges:
+        st.markdown("".join(_badge_chip(b) for b in earned_badges), unsafe_allow_html=True)
+    else:
+        st.caption("Write, practise and play to earn badges!")
 
 with st.sidebar:
     saved_note()

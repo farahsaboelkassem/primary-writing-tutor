@@ -83,63 +83,54 @@ def scaled_xp(base, attempts):
     return max(5, round(base * factor))
 
 
-def _call_award(award_xp, points, reason):
-    try:
-        n = len([p for p in inspect.signature(award_xp).parameters.values()
-                 if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)])
-    except (TypeError, ValueError):
-        n = 1
-    award_xp(*(points, reason)[:max(1, min(n, 2))])
-
-
 def _fallback_award(points):
-    for key in ("xp", "user_xp", "student_xp"):
-        if key in st.session_state and isinstance(st.session_state[key], (int, float)):
-            st.session_state[key] += points
-            break
-    else:
-        st.session_state["xp"] = st.session_state.get("xp", 0) + points
+    """Used only if a game is run without the app's award function."""
+    st.session_state["xp"] = int(st.session_state.get("xp", 0)) + points
     try:
-        if st.session_state.get("user_id"):
-            from auth_progress import add_user_xp
-            add_user_xp(st.session_state["user_id"], points)
+        from auth_progress import add_xp
+        add_xp(points)
     except Exception:
         pass
+    return points
+
+
+def _pay(award_xp, points):
+    """Pay XP through the app. Returns the XP really granted (the app may grant less than asked, for example at the daily limit)."""
+    if callable(award_xp):
+        result = award_xp(points)
+        return points if result is None else max(0, int(result))
+    return _fallback_award(points)
+
+
+def claim_many(game_id, codes, stage, points_each, award_xp=None, reason=None):
+    """Award XP for several items at once (e.g. every word a student got right in a round), as ONE payment.
+
+    Each item still pays out only once per session. Respects the daily game cap. Returns the XP actually granted.
+    """
+    claimed = st.session_state.setdefault("games_claimed", set())
+    fresh = []
+    for code in dict.fromkeys(codes):  # de-duplicate, keep order
+        key = f"{game_id}:{code}:{stage}"
+        if key not in claimed:
+            claimed.add(key)
+            fresh.append(code)
+    if not fresh:
+        return 0
+
+    wanted = int(points_each) * len(fresh)
+    granted = min(wanted, max(0, DAILY_GAME_XP - _xp_state()["xp"]))
+    actual = _pay(award_xp, granted) if granted > 0 else 0
+    if actual <= 0:
+        flash("🌙 You've reached today's game XP limit. Lessons still earn XP!")
+        return 0
+    _xp_state()["xp"] += actual
+    flash(f"⭐ +{actual} XP")
+    return actual
 
 
 def claim_xp(game_id, code, stage, points, award_xp=None, reason=None):
     """Award XP once per (game, item, stage). Respects the daily game cap. Returns XP actually granted."""
-    claimed = st.session_state.setdefault("games_claimed", set())
-    key = f"{game_id}:{code}:{stage}"
-    if key in claimed:
-        return 0
-    claimed.add(key)
-
-    granted = min(int(points), max(0, DAILY_GAME_XP - _xp_state()["xp"]))
-    if granted <= 0:
-        flash("🌙 You've reached today's game XP limit. Lessons still earn XP!")
-        return 0
-
-    _xp_state()["xp"] += granted
-    if callable(award_xp):
-        _call_award(award_xp, granted, reason or f"game:{game_id}")
-    else:
-        _fallback_award(granted)
-    flash(f"⭐ +{granted} XP")
-    return granted
-
-
-def claim_many(game_id, codes, stage, points_each, award_xp=None, reason=None):
-    """Award XP for several items at once (e.g. every word a student got right in a round).
-
-    Each item still pays out only once per session. Shows one combined toast. Returns total XP granted.
-    """
-    total = 0
-    for code in dict.fromkeys(codes):  # de-duplicate, keep order
-        total += claim_xp(game_id, code, stage, points_each, award_xp, reason)
-    if total:
-        flash(f"⭐ +{total} XP")
-    return total
+    return claim_many(game_id, [code], stage, points, award_xp, reason)
 
 
 # ---------------------------------------------------------------- celebrations

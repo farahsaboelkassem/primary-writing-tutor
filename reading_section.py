@@ -183,7 +183,33 @@ def _feedback(q: dict, earned: int, verdict: str) -> None:
         st.error(f"❌ Not quite. Model answer: {model}")
 
 
-def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str):
+def _pay_for_attempt(hooks, title: str, skill_key: str, earned: int, total: int) -> None:
+    """Log a checked reading attempt, and pay XP the first time this exact set is finished (capped per day)."""
+    if not total:
+        return
+    award_xp, log = (hooks or {}).get("award_xp"), (hooks or {}).get("log")
+    xp = 0
+    try:
+        from auth_progress import logged_before
+        first = not logged_before("Reading", title, "reading_practice")
+    except Exception:
+        first = True
+    if first:
+        xp = round(5 + 15 * earned / total)
+        try:
+            from xp_rules import cap_left
+            xp = min(xp, cap_left("Reading"))
+        except Exception as exc:
+            print(f"[inky] reading: could not check the daily XP limit: {exc}")
+    if callable(log):
+        log("reading_practice", "Reading", title, score_or_grade=f"{earned}/{total}",
+            genre_or_skill=skill_key, xp_earned=xp)
+    if xp and callable(award_xp):
+        award_xp(xp)
+    st.toast(f"⭐ +{xp} XP" if xp else "Saved! XP is paid the first time you finish each reading.")
+
+
+def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str, on_checked=None):
     """Shows blocks (each with optional heading, text and questions) as one form and marks it.
 
     Returns (earned, total, checked)."""
@@ -222,6 +248,11 @@ def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str):
             pct = round(100 * earned_total / marks_total) if marks_total else 0
             st.markdown(f"#### Score: {earned_total} / {marks_total} ({pct}%)")
             st.caption("Written answers are marked by matching key words, so please check them against the model answers.")
+    if checked and on_checked:  # once per attempt (the attempt number goes up when the child starts again)
+        flag = f"{state_prefix}_rewarded_{ver}"
+        if not st.session_state.get(flag):
+            st.session_state[flag] = True
+            on_checked(earned_total, marks_total)
     if checked and st.button("Start again", key=f"{form_prefix}_reset"):
         st.session_state[f"{state_prefix}_ver"] = ver + 1
         st.session_state[checked_key] = False
@@ -232,7 +263,7 @@ def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str):
 # ------------------------------------------------------------------
 # Subsection 1: Skill practice
 # ------------------------------------------------------------------
-def _render_skill_practice(band: str, stage_label: str) -> None:
+def _render_skill_practice(band: str, stage_label: str, hooks=None) -> None:
     st.subheader("Skill Practice")
     st.caption("Pick a skill, read the tips, then try a short reading with questions.")
 
@@ -279,8 +310,10 @@ def _render_skill_practice(band: str, stage_label: str) -> None:
     chosen = sets[idx]
 
     blocks = [{"title": chosen["title"], "genre": chosen["genre"], "text": chosen["text"], "qs": chosen["qs"]}]
+    attempt_title = f"{skill['name']}: {chosen['title']} ({stage_label})"
     earned, total, checked = _run_quiz(
-        blocks, prefix=f"pr_{chosen['id']}", state_prefix=f"pr_{chosen['id']}", button_label="Check my answers"
+        blocks, prefix=f"pr_{chosen['id']}", state_prefix=f"pr_{chosen['id']}", button_label="Check my answers",
+        on_checked=lambda e, t: _pay_for_attempt(hooks, attempt_title, skill_id, e, t),
     )
     if checked and total:
         scores = st.session_state.setdefault("reading_best", {})
@@ -356,7 +389,7 @@ def build_mock_exam(band: str, paper: str, target_marks: int, skills: list, diff
     minutes = max(10, int(round(total * 0.9 / 5.0) * 5))
     used = sorted({q["skill"] for b in sections for q in b["qs"]})
     return {"blocks": sections, "total": total, "count": count, "minutes": minutes, "skills": used,
-            "requested": target_marks, "band": band, "paper": paper}
+            "requested": target_marks, "band": band, "paper": paper, "seed": seed}
 
 
 def _safe_pdf_text(text: str) -> str:
@@ -431,7 +464,7 @@ def _build_mock_pdf(spec: dict, title: str, include_key: bool) -> bytes:
     return bytes(out) if isinstance(out, (bytes, bytearray)) else out.encode("latin-1")
 
 
-def _render_mock_exams(band: str, stage_label: str) -> None:
+def _render_mock_exams(band: str, stage_label: str, hooks=None) -> None:
     st.subheader("Mock Exams")
     st.caption("Set the exam up, build it, then take it on screen or download it as a printable PDF.")
 
@@ -498,19 +531,23 @@ def _render_mock_exams(band: str, stage_label: str) -> None:
 
     st.markdown("---")
     st.markdown(f"## {title.strip() or 'Reading Mock Exam'}")
+    mock_title = f"Mock exam: {spec['paper']} v{spec.get('seed', '')} ({spec['total']} marks, {stage_label})"
     _run_quiz(spec["blocks"], prefix=f"mock_{band}_{st.session_state.get(state_key + '_n', 0)}",
-              state_prefix=f"mock_{band}", button_label="Mark my exam")
+              state_prefix=f"mock_{band}", button_label="Mark my exam",
+              on_checked=lambda e, t: _pay_for_attempt(hooks, mock_title, "mock_exam", e, t))
 
 
 # ------------------------------------------------------------------
 # Entry point (called from app.py)
 # ------------------------------------------------------------------
-def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=None) -> None:
+def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=None, award_xp=None, log=None) -> None:
     """Renders the Reading section with two subsections: Skill Practice and Mock Exams.
 
     taxonomy_path is kept so existing calls in app.py keep working; it is no longer used.
     bubble: optional function from app.py that shows Inky's speech bubble.
+    award_xp, log: the app's functions for paying XP and saving the activity to the student's account.
     """
+    hooks = {"award_xp": award_xp, "log": log}
     intro = "Practise one reading skill at a time, or build a mock exam to test them all."
     if bubble:
         bubble(intro)
@@ -532,6 +569,6 @@ def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=
 
     tab_skill, tab_mock = st.tabs(["🎯 Skill Practice", "📝 Mock Exams"])
     with tab_skill:
-        _render_skill_practice(band, stage_label)
+        _render_skill_practice(band, stage_label, hooks)
     with tab_mock:
-        _render_mock_exams(band, stage_label)
+        _render_mock_exams(band, stage_label, hooks)

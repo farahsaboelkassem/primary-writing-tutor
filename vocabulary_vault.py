@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 import streamlit as st
 
 import lesson_hub
+import xp_rules
 from vault_starter import starter_items
 
 QUIZ_SIZE = 6
@@ -410,7 +411,8 @@ def _add_to_lists(award_xp, item_type, text, meaning, genre, example, picked, ne
     if not added:
         return False, "It is already in that list."
     st.session_state["vv_last_list"] = added[-1]
-    if is_new_word and award_xp:   # XP once per new word, so copying it between lists can't farm XP
+    # XP once per new word per day, so copying it between lists or removing and re-adding it can't farm XP
+    if is_new_word and award_xp and xp_rules.once_today(f"vault_add:{str(text).strip().lower()}"):
         award_xp(5)
     saved = all(m.get("saved") for m in load_mine()[:len(added)])
     where = ", ".join(f"“{a}”" for a in added)
@@ -577,7 +579,7 @@ def render_lists_section(c):
                 is_new = not any(m["text"].lower() == term.strip().lower() for m in load_mine())
                 result = vault_add(kind, term, meaning, "My own", example, list_name=current)
                 if result == "added":
-                    if is_new and c.get("award_xp"):
+                    if is_new and c.get("award_xp") and xp_rules.once_today(f"vault_add:{term.strip().lower()}"):
                         c["award_xp"](5)
                     st.session_state["vv_last_list"] = current
                     st.toast(f"Added “{term.strip()}”!")
@@ -796,15 +798,21 @@ def quiz_results(c, run):
     score, total = run["score"], len(run["questions"])
     if not run["saved"]:
         run["saved"] = True
-        gained = score * 8
-        if c.get("award_xp") and gained:
-            c["award_xp"](gained, "📚 Word Wizard" if total and score / total >= 0.83 else None)
+        wanted = score * 8
+        gained = min(wanted, xp_rules.cap_left("Vocabulary Vault"))   # a daily limit, so quizzes can't be repeated for XP
+        badge = "📚 Word Wizard" if total and score / total >= 0.83 else None
+        if c.get("award_xp") and (gained or badge):
+            c["award_xp"](gained, badge)
         if c.get("log"):
             c["log"]("quiz", "Vocabulary Vault", run["label"], score_or_grade=f"{score}/{total}",
                      genre_or_skill=run["mode"], xp_earned=gained)
         if run["mode"] == "mine":
             record_practice(run)
-        run["xp_message"] = f"+{gained} XP"
+        if gained >= wanted:
+            run["xp_message"] = f"+{gained} XP"
+        else:
+            run["xp_message"] = (f"+{gained} XP (you have reached today's Vault quiz XP limit, so come back tomorrow for more)"
+                                 if gained else "No XP this time: you have reached today's Vault quiz XP limit. Come back tomorrow!")
 
     ratio = score / max(total, 1)
     st.progress(1.0, text="Quiz complete")

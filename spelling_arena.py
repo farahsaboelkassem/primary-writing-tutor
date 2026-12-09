@@ -1587,28 +1587,52 @@ def _parse_json_field(value, default):
         return default
 
 
-def _award_spelling_xp(supabase, user_id: str, lesson_id: str, score: int, total: int, xp_earned: int):
-    if xp_earned > 0:
-        st.session_state["xp"] = st.session_state.get("xp", 0) + xp_earned
+def _award_spelling_xp(supabase, user_id: str, lesson, score: int, total: int, award_xp=None, log_activity=None) -> int:
+    """Save the child's spelling progress, pay XP, and log the attempt. Returns the XP paid.
 
-    if supabase is None or not user_id:
-        return
+    XP is paid only for words beyond the child's best score on this lesson, so repeating a lesson can't farm
+    XP. The saved best score and 'completed' mark never go down. XP goes through the app's award function, so it
+    lands in the child's account (and so do the activity and the badges that depend on it)."""
+    lesson_id = lesson["lesson_id"]
+    prev_best, prev_done = 0, False
+    if supabase is not None and user_id:
+        try:
+            res = (
+                supabase.table("spelling_progress").select("best_score,completed")
+                .eq("user_id", user_id).eq("lesson_id", lesson_id).execute()
+            )
+            if res.data:
+                prev_best = int(res.data[0].get("best_score") or 0)
+                prev_done = bool(res.data[0].get("completed"))
+        except Exception as exc:
+            print(f"[inky] spelling: could not read earlier progress: {exc}")
+        try:
+            supabase.table("spelling_progress").upsert(
+                {
+                    "user_id": user_id,
+                    "lesson_id": lesson_id,
+                    "best_score": max(score, prev_best),
+                    "total_questions": total,
+                    "completed": prev_done or (total > 0 and score / total >= 0.8),
+                },
+                on_conflict="user_id,lesson_id",
+            ).execute()
+        except Exception as exc:
+            print(f"[inky] spelling progress not synced: {exc}")
+            st.warning("Your progress is saved on this device for now. It will sync when you are connected.")
 
-    try:
-        completed = (total > 0) and (score / total >= 0.8)
-        supabase.table("spelling_progress").upsert(
-            {
-                "user_id": user_id,
-                "lesson_id": lesson_id,
-                "best_score": score,
-                "total_questions": total,
-                "completed": completed,
-            },
-            on_conflict="user_id,lesson_id",
-        ).execute()
-    except Exception as exc:
-        print(f"[inky] spelling progress not synced: {exc}")
-        st.warning("Your progress is saved on this device for now. It will sync when you are connected.")
+    xp = max(0, score - prev_best) * PRACTICE_XP
+    if xp > 0:
+        if callable(award_xp):
+            award_xp(xp)
+        else:
+            st.session_state["xp"] = st.session_state.get("xp", 0) + xp
+    if callable(log_activity):
+        log_activity(
+            "quiz", "Spelling & Phonics", f"Lesson {lesson.get('lesson_number')}: {lesson.get('title')}",
+            score_or_grade=f"{score}/{total}", genre_or_skill=str(lesson.get("grade_band") or ""), xp_earned=xp,
+        )
+    return xp
 
 
 def render_phonogram_explorer(supabase, grade_band: str):
@@ -1738,7 +1762,7 @@ def _speak_widget(word: str, lang: str):
     components.html(markup, height=96)
 
 
-def render_spelling_practice(supabase, lesson, user_id: str = None):
+def render_spelling_practice(supabase, lesson, user_id: str = None, award_xp=None, log_activity=None):
     lesson_id = lesson["lesson_id"]
     st.markdown("---")
     st.subheader("🎧 Listen & Spell Practice")
@@ -1770,9 +1794,14 @@ def render_spelling_practice(supabase, lesson, user_id: str = None):
     # ---------- finished: summary ----------
     if step >= total:
         score = sum(1 for r in state["results"] if r["correct"] and not r["revealed"])
-        xp_total = score * PRACTICE_XP
+        if not state["awarded"]:
+            state["awarded"] = True
+            state["xp_awarded"] = _award_spelling_xp(supabase, user_id, lesson, score, total, award_xp, log_activity)
+        xp_got = int(state.get("xp_awarded") or 0)
         st.markdown(f"<div class='sp-stars'>{_stars(score / total)}</div>", unsafe_allow_html=True)
-        st.metric("Lesson Score", f"{score} / {total}", f"+{xp_total} XP")
+        st.metric("Lesson Score", f"{score} / {total}",
+                  f"+{xp_got} XP" if xp_got else "Beat your best score to earn more XP",
+                  delta_color="normal" if xp_got else "off")
         for r in state["results"]:
             if r["correct"] and not r["revealed"]:
                 st.success(f"✅ **{r['word']}**")
@@ -1780,9 +1809,6 @@ def render_spelling_practice(supabase, lesson, user_id: str = None):
                 st.info(f"👀 **{r['word']}** (you peeked, so no points for this one)")
             else:
                 st.error(f"❌ You wrote `{r['typed'] or 'blank'}`. The word was **{r['word']}**.")
-        if not state["awarded"]:
-            state["awarded"] = True
-            _award_spelling_xp(supabase, user_id, lesson_id, score, total, xp_total)
         if st.button("🔄 Practise again", key=f"{quiz_key}_again"):
             for k in [k for k in st.session_state if str(k).startswith(f"{quiz_key}_")]:
                 st.session_state.pop(k, None)
@@ -1849,7 +1875,7 @@ def render_spelling_practice(supabase, lesson, user_id: str = None):
         if fb["revealed"]:
             st.info(f"**{word}** is right, but you peeked, so no points this time.")
         else:
-            st.success(f"**Correct!** You spelled **{word}**. +{PRACTICE_XP} XP")
+            st.success(f"**Correct!** You spelled **{word}**.")
     else:
         st.error(f"**Not quite.** You wrote `{fb['typed']}`. The word was **{word}**.")
     if rnd["syllables"]:
@@ -1865,7 +1891,7 @@ def render_spelling_practice(supabase, lesson, user_id: str = None):
 
 
 
-def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None):
+def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None, award_xp=None, log_activity=None):
     lessons = fetch_spelling_lessons(supabase, grade_band)
     if not lessons:
         st.info("No lessons available for this grade band.")
@@ -1910,7 +1936,7 @@ def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None):
                 with st.expander("🌍 US vs. UK Spelling Note"):
                     st.write(lesson["dialect_note"])
 
-    render_spelling_practice(supabase, lesson, user_id=user_id)
+    render_spelling_practice(supabase, lesson, user_id=user_id, award_xp=award_xp, log_activity=log_activity)
 
 
 def render_spelling_arena(supabase=None, user_id: str = None, **kwargs):
@@ -1930,7 +1956,8 @@ def render_spelling_arena(supabase=None, user_id: str = None, **kwargs):
     )
 
     with tab_lessons:
-        render_lesson_and_practice(supabase, band_choice, user_id=user_id)
+        render_lesson_and_practice(supabase, band_choice, user_id=user_id,
+                                   award_xp=kwargs.get("award_xp"), log_activity=kwargs.get("log_activity"))
 
     with tab_phonograms:
         render_phonogram_explorer(supabase, band_choice)
