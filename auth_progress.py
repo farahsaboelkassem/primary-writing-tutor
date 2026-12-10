@@ -1,8 +1,13 @@
 import json
+import math
+import os
 import re
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 import streamlit as st
 from supabase import create_client, Client
+
+import pin_security
 
 def _get_secret_value(*names: str) -> str:
     """Find a secret by any of the given names, at the top level or inside a [supabase] section."""
@@ -42,7 +47,29 @@ BADGE_RULES = [
     ("vocab_collector", "Vault Keeper", "Saved or practiced at least 10 vocabulary words/phrases"),
     ("quiz_ace", "Quiz Challenger", "Completed at least 3 quizzes or grammar/language drills"),
     ("rising_star", "Rising Quill", "Reached 250+ XP points"),
+    ("rising_author", "Rising Author", "Reached 100 XP"),
+    ("master_storyteller", "Master Storyteller", "Reached 500 XP"),
 ]
+
+# Badges that depend only on total XP. add_xp checks these every time XP is added.
+XP_BADGE_THRESHOLDS = {"rising_author": 100, "rising_star": 250, "master_storyteller": 500}
+
+BADGE_ICONS = {
+    "first_step": "🌱", "marker_pro": "🏟️", "vocab_collector": "💎", "quiz_ace": "🧠",
+    "rising_star": "✨", "rising_author": "⭐", "master_storyteller": "🏆",
+}
+
+# Badges that are earned by doing one thing (given by grant_badge). The label is what the app passes in.
+EVENT_BADGE_INFO = {
+    "🏅 First Arena Score": "Had a piece of writing marked in the Marking Arena",
+    "🌟 High Flyer (20+/25)": "Scored 20 or more out of 25",
+    "🧱 Block Builder": "Got Inky's feedback on a part of your writing",
+    "📈 Rewriter": "Beat your best score on a piece you had written before",
+    "🧩 Gap Filler": "Finished a Fill the Gaps text",
+    "📚 Word Wizard": "Scored 5 or more out of 6 on a Vocabulary Vault quiz",
+    "🎭 Language Legend": "Practised 5 Language Arts lessons",
+    "✏️ Grammar Guardian": "Practised 8 Grammar & Punctuation lessons",
+}
 
 
 @st.cache_resource
@@ -114,6 +141,80 @@ def normalize_email(raw_email: str) -> str:
     return (raw_email or "").strip().lower()
 
 
+# ------------------------------------------------------------------
+# PIN safety: hashed PINs, a lock after too many wrong tries, and no PIN data kept in the session
+# ------------------------------------------------------------------
+MAX_PIN_TRIES = 5            # wrong PINs in a row before the account is locked for a while
+LOCK_MINUTES = 15
+SESSION_FAIL_LIMIT = 10      # wrong sign-ins from one browser visit before it has to wait
+SESSION_FAIL_WINDOW = 600    # seconds
+SECRET_FIELDS = ("pin_code", "pin_hash", "failed_attempts", "locked_until")
+BAD_LOGIN = "That email and PIN do not match. Please check them and try again, or create a new account."
+
+
+def _pepper() -> str:
+    """The optional PIN_PEPPER secret (see pin_security.py). Empty if it is not set."""
+    try:
+        return _get_secret_value("PIN_PEPPER")
+    except KeyError:
+        return os.environ.get("PIN_PEPPER", "").strip()
+
+
+def public_profile(row) -> dict:
+    """A profile without anything secret in it. This is the only form that is kept in the session."""
+    return {k: v for k, v in dict(row or {}).items() if k not in SECRET_FIELDS}
+
+
+def _lock_minutes_left(profile) -> int:
+    raw = profile.get("locked_until")
+    if not raw:
+        return 0
+    try:
+        until = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        if until.tzinfo is None:
+            until = until.replace(tzinfo=timezone.utc)
+    except Exception:
+        return 0
+    left = (until - datetime.now(timezone.utc)).total_seconds()
+    return max(0, math.ceil(left / 60))
+
+
+def _lock_message(minutes: int) -> str:
+    return (f"Too many wrong PINs. Please wait {minutes} minute{'s' if minutes != 1 else ''} and try again, "
+            "or ask a parent or teacher to help.")
+
+
+def _session_fails() -> list:
+    now = time.time()
+    fails = [t for t in st.session_state.get("_signin_fails", []) if now - t < SESSION_FAIL_WINDOW]
+    st.session_state["_signin_fails"] = fails
+    return fails
+
+
+def _session_wait_minutes() -> int:
+    """Minutes this browser visit must wait (0 if it can try now). Slows down someone trying many accounts."""
+    fails = _session_fails()
+    if len(fails) < SESSION_FAIL_LIMIT:
+        return 0
+    return max(1, math.ceil((fails[0] + SESSION_FAIL_WINDOW - time.time()) / 60))
+
+
+def _record_failure(supabase, profile) -> str | None:
+    """Count a wrong PIN against the account. Returns a message if that locked it, else None."""
+    st.session_state["_signin_fails"] = _session_fails() + [time.time()]
+    tries = int(profile.get("failed_attempts") or 0) + 1
+    changes = {"failed_attempts": tries}
+    locked = tries >= MAX_PIN_TRIES
+    if locked:
+        changes = {"failed_attempts": 0, "locked_until": (datetime.now(timezone.utc) + timedelta(minutes=LOCK_MINUTES)).isoformat()}
+    try:
+        supabase.table("student_profiles").update(changes).eq("student_id", profile["student_id"]).execute()
+    except Exception as exc:   # the lock columns are added by pin_setup.sql; until then only the visit limit applies
+        print(f"[inky] could not record a failed sign-in (has pin_setup.sql been run?): {str(exc)[:160]}")
+        return None
+    return _lock_message(LOCK_MINUTES) if locked else None
+
+
 def sign_up_student(display_name: str, email: str, pin_code: str) -> tuple[bool, str]:
     clean_name = (display_name or "").strip()
     clean_email = normalize_email(email)
@@ -141,16 +242,25 @@ def sign_up_student(display_name: str, email: str, pin_code: str) -> tuple[bool,
         "student_id": clean_email,
         "display_name": clean_name,
         "email": clean_email,
-        "pin_code": clean_pin,
+        "pin_hash": pin_security.hash_pin(clean_pin, _pepper()),
+        "pin_code": "",   # the PIN itself is never stored
         "current_title": "Novice Scribbler",
         "xp_points": 0,
         "badges": [],
         "created_at": datetime.now(timezone.utc).isoformat(),
         "last_active": datetime.now(timezone.utc).isoformat(),
     }
-    res = supabase.table("student_profiles").insert(payload).execute()
+    try:
+        res = supabase.table("student_profiles").insert(payload).execute()
+    except Exception as exc:
+        # The database may not have the pin_hash column yet (run pin_setup.sql). Sign-up must keep working,
+        # so fall back to the old way for now. Those accounts are hashed the first time they sign in.
+        print(f"[inky] sign-up without pin_hash (has pin_setup.sql been run?): {str(exc)[:160]}")
+        payload.pop("pin_hash", None)
+        payload["pin_code"] = clean_pin
+        res = supabase.table("student_profiles").insert(payload).execute()
     if res.data:
-        st.session_state["student_profile"] = res.data[0]
+        st.session_state["student_profile"] = public_profile(res.data[0])
         return True, f"Welcome, {clean_name}! Your account is ready."
     return False, "Could not create the account. Please check your Supabase connection."
 
@@ -161,6 +271,9 @@ def sign_in_student(email_or_name: str, pin_code: str) -> tuple[bool, str]:
 
     if not identifier or not clean_pin:
         return False, "Please enter both your email and your PIN."
+    wait = _session_wait_minutes()
+    if wait:
+        return False, f"Too many tries. Please wait {wait} minute{'s' if wait != 1 else ''} and try again."
 
     supabase = get_supabase_client()
     table = supabase.table("student_profiles").select("*")
@@ -170,17 +283,42 @@ def sign_in_student(email_or_name: str, pin_code: str) -> tuple[bool, str]:
         # Accounts made before emails were added were found by student name; keep them working.
         res = table.eq("student_id", normalize_student_id(identifier)).execute()
     if not res.data:
-        return False, "We could not find that account. Check your email, or create a new account."
+        st.session_state["_signin_fails"] = _session_fails() + [time.time()]
+        return False, BAD_LOGIN   # the same message whether the account exists or not
 
     profile = res.data[0]
-    if str(profile.get("pin_code", "")) != clean_pin:
-        return False, "That PIN is not right. Please try again."
+    minutes = _lock_minutes_left(profile)
+    if minutes:
+        return False, _lock_message(minutes)
+
+    stored_hash = str(profile.get("pin_hash") or "")
+    if stored_hash:
+        ok = pin_security.verify_pin(clean_pin, stored_hash, _pepper())
+    else:   # an account from before PINs were hashed
+        ok = pin_security.matches_plain(clean_pin, profile.get("pin_code"))
+    if not ok:
+        return False, _record_failure(supabase, profile) or BAD_LOGIN
 
     now = datetime.now(timezone.utc).isoformat()
     supabase.table("student_profiles").update({"last_active": now}).eq("student_id", profile["student_id"]).execute()
+    if not stored_hash:   # upgrade quietly: hash the PIN now that we know it. Nothing else about the account changes.
+        try:
+            supabase.table("student_profiles").update(
+                {"pin_hash": pin_security.hash_pin(clean_pin, _pepper())}
+            ).eq("student_id", profile["student_id"]).execute()
+        except Exception as exc:
+            print(f"[inky] could not hash a PIN yet (has pin_setup.sql been run?): {str(exc)[:160]}")
+    if profile.get("failed_attempts") or profile.get("locked_until"):
+        try:
+            supabase.table("student_profiles").update(
+                {"failed_attempts": 0, "locked_until": None}
+            ).eq("student_id", profile["student_id"]).execute()
+        except Exception as exc:
+            print(f"[inky] could not clear failed sign-ins: {str(exc)[:160]}")
 
     profile["last_active"] = now
-    st.session_state["student_profile"] = profile
+    st.session_state["_signin_fails"] = []
+    st.session_state["student_profile"] = public_profile(profile)
     return True, f"Welcome back, {profile['display_name']}!"
 
 
@@ -202,8 +340,8 @@ def refresh_student_profile() -> dict | None:
         .execute()
     )
     if res.data:
-        st.session_state["student_profile"] = res.data[0]
-        return res.data[0]
+        st.session_state["student_profile"] = public_profile(res.data[0])
+        return st.session_state["student_profile"]
     return profile
 
 
@@ -250,8 +388,9 @@ def _recalculate_title_and_badges(student_id: str) -> None:
         "marker_pro": marked_count >= 3,
         "vocab_collector": vocab_count >= 10,
         "quiz_ace": quiz_count >= 3,
-        "rising_star": xp >= 250,
     }
+    for _badge_id, _threshold in XP_BADGE_THRESHOLDS.items():
+        conditions[_badge_id] = xp >= _threshold
 
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     for badge_id, badge_name, badge_desc in BADGE_RULES:
@@ -278,26 +417,162 @@ def _recalculate_title_and_badges(student_id: str) -> None:
     refresh_student_profile()
 
 
+def badge_label(badge) -> str:
+    """The text for a badge chip: its icon (if it has one) and its name."""
+    if isinstance(badge, dict):
+        icon = badge.get("icon") or BADGE_ICONS.get(badge.get("id"), "")
+        return f"{icon} {badge.get('name', 'Badge')}".strip()
+    return str(badge)
+
+
+def _new_xp_badges(xp: int, earned_ids: set) -> list[dict]:
+    """XP-threshold badges the student has now reached but does not have yet."""
+    names = {bid: (name, desc) for bid, name, desc in BADGE_RULES}
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    out = []
+    for badge_id, threshold in XP_BADGE_THRESHOLDS.items():
+        if xp >= threshold and badge_id not in earned_ids:
+            name, desc = names[badge_id]
+            out.append({"id": badge_id, "name": name, "description": desc, "earned_on": today})
+    return out
+
+
+def _atomic_add_xp(supabase, student_id: str, points: int):
+    """Add XP in one step in the database (see xp_setup.sql). Returns the new total, or None if that is not set up."""
+    if st.session_state.get("_xp_rpc_off"):
+        return None
+    try:
+        res = supabase.rpc("add_student_xp", {"p_student_id": student_id, "p_points": int(points)}).execute()
+        data = res.data
+        if isinstance(data, list):
+            data = data[0] if data else None
+        if isinstance(data, dict):
+            data = next(iter(data.values()), None)
+        return int(data) if data is not None else None
+    except Exception as exc:
+        st.session_state["_xp_rpc_off"] = True   # not set up: use the older method for the rest of the visit
+        print(f"[inky] add_student_xp is not available, using read-then-write: {str(exc)[:160]}")
+        return None
+
+
 def add_xp(points: int) -> bool:
     """Add XP to the signed-in student's account and keep the session copy in step.
-    The account's xp_points is the one true XP total: the sidebar and Progress & Badges both read it."""
+    The account's xp_points is the one true XP total: the sidebar, Home and Progress & Badges all read it.
+    Also keeps the title right and grants any XP-threshold badge (Rising Author and so on)."""
     profile = st.session_state.get("student_profile")
     points = int(points or 0)
     if not profile or points <= 0:
         return False
     student_id = profile["student_id"]
     supabase = get_supabase_client()
-    res = supabase.table("student_profiles").select("xp_points").eq("student_id", student_id).execute()
-    if not res.data:
-        return False
-    new_xp = int(res.data[0].get("xp_points") or 0) + points
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    new_xp = _atomic_add_xp(supabase, student_id, points)
+    if new_xp is None:
+        res = supabase.table("student_profiles").select("xp_points").eq("student_id", student_id).execute()
+        if not res.data:
+            return False
+        new_xp = int(res.data[0].get("xp_points") or 0) + points
+        supabase.table("student_profiles").update(
+            {"xp_points": new_xp, "last_active": now_iso}
+        ).eq("student_id", student_id).execute()
+
     title = compute_title(new_xp)
-    supabase.table("student_profiles").update(
-        {"xp_points": new_xp, "current_title": title, "last_active": datetime.now(timezone.utc).isoformat()}
-    ).eq("student_id", student_id).execute()
-    profile["xp_points"], profile["current_title"] = new_xp, title
+    changes = {}
+    if title != profile.get("current_title"):
+        changes["current_title"] = title
+    have = {b.get("id") for b in _parse_badges(profile.get("badges")) if isinstance(b, dict)}
+    if any(new_xp >= t and bid not in have for bid, t in XP_BADGE_THRESHOLDS.items()):
+        fresh = supabase.table("student_profiles").select("badges").eq("student_id", student_id).execute()
+        current = _parse_badges(fresh.data[0].get("badges")) if fresh.data else []
+        got = {b.get("id") for b in current if isinstance(b, dict)}
+        current += _new_xp_badges(new_xp, got)
+        changes["badges"] = current
+    if changes:
+        supabase.table("student_profiles").update(changes).eq("student_id", student_id).execute()
+
+    profile["xp_points"] = new_xp
+    profile.update(changes)
     st.session_state["student_profile"] = profile
     return True
+
+
+def grant_badge(label: str) -> bool:
+    """Give the student a one-off badge such as '🧱 Block Builder'. Saved to their account; a badge is only ever given once.
+    Returns True if it was newly given."""
+    profile = st.session_state.get("student_profile")
+    label = str(label or "").strip()
+    if not profile or not label:
+        return False
+    parts = label.split(" ", 1)
+    icon, name = (parts[0], parts[1].strip()) if len(parts) == 2 and not parts[0][:1].isalnum() else ("", label)
+    badge_id = "ev_" + re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    supabase = get_supabase_client()
+    res = supabase.table("student_profiles").select("badges").eq("student_id", profile["student_id"]).execute()
+    if not res.data:
+        return False
+    current = _parse_badges(res.data[0].get("badges"))
+    if any(isinstance(b, dict) and b.get("id") == badge_id for b in current):
+        profile["badges"] = current
+        return False
+    current.append({
+        "id": badge_id, "name": name, "icon": icon,
+        "description": EVENT_BADGE_INFO.get(label, "Earned in The Writing Adventure"),
+        "earned_on": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+    })
+    supabase.table("student_profiles").update({"badges": current}).eq("student_id", profile["student_id"]).execute()
+    profile["badges"] = current
+    st.session_state["student_profile"] = profile
+    return True
+
+
+def _today_start() -> str:
+    return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+
+
+def xp_logged_today(section_name: str) -> int:
+    """XP already paid today for one section, counted from the activity log in the student's account."""
+    profile = st.session_state.get("student_profile")
+    if not profile:
+        return 0
+    rows = (
+        get_supabase_client().table("student_activity_log").select("xp_earned")
+        .eq("student_id", profile["student_id"]).eq("section_name", section_name)
+        .gte("created_at", _today_start()).execute().data or []
+    )
+    return sum(int(r.get("xp_earned") or 0) for r in rows)
+
+
+def logged_before(section_name: str, item_title: str, activity_type: str | None = None) -> bool:
+    """Has this student already finished this item (same section and title)? Used to pay XP only the first time.
+    If the database can't be reached this says False, so a child is never blocked from XP by a hiccup."""
+    profile = st.session_state.get("student_profile")
+    if not profile:
+        return False
+    try:
+        q = (
+            get_supabase_client().table("student_activity_log").select("item_title")
+            .eq("student_id", profile["student_id"]).eq("section_name", section_name).eq("item_title", item_title)
+        )
+        if activity_type:
+            q = q.eq("activity_type", activity_type)
+        return bool(q.limit(1).execute().data)
+    except Exception as exc:
+        print(f"[inky] could not check earlier activity: {exc}")
+        return False
+
+
+def distinct_logged_titles(section_name: str, activity_type: str = "quiz") -> int:
+    """How many different items the student has finished in a section (used for 'practised 5 lessons' badges)."""
+    profile = st.session_state.get("student_profile")
+    if not profile:
+        return 0
+    rows = (
+        get_supabase_client().table("student_activity_log").select("item_title")
+        .eq("student_id", profile["student_id"]).eq("section_name", section_name)
+        .eq("activity_type", activity_type).execute().data or []
+    )
+    return len({r.get("item_title") for r in rows if r.get("item_title")})
 
 
 def log_student_activity(
@@ -343,10 +618,7 @@ def log_student_activity(
         return False
 
     if update_profile_xp:
-        current_xp = int(profile.get("xp_points") or 0)
-        supabase.table("student_profiles").update({"xp_points": current_xp + int(xp_earned)}).eq(
-            "student_id", student_id
-        ).execute()
+        add_xp(int(xp_earned))
 
     _recalculate_title_and_badges(student_id)
     return True
@@ -404,10 +676,7 @@ def upsert_student_vocabulary(
             }
         ).execute()
 
-    current_xp = int(profile.get("xp_points") or 0)
-    supabase.table("student_profiles").update({"xp_points": current_xp + int(xp_earned)}).eq(
-        "student_id", student_id
-    ).execute()
+    add_xp(int(xp_earned))
 
     _recalculate_title_and_badges(student_id)
     return True
@@ -601,7 +870,7 @@ def render_profile_progress_tab(profile: dict) -> None:
     st.markdown("### 🎖️ Badges")
     if badges:
         for b in badges:
-            st.success(f"**{b.get('name', 'Badge')}** — {b.get('description', '')} *(Earned: {b.get('earned_on', '')})*")
+            st.success(f"**{badge_label(b)}** — {b.get('description', '')} *(Earned: {b.get('earned_on', '')})*")
     else:
         st.info("No badges earned yet—complete writing marks, vocabulary practice, or quizzes to unlock badges!")
 
