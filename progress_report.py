@@ -21,6 +21,7 @@ SECTION_GROUPS = [
     ("Spelling & Phonics", None, "spell"),
     ("Reading", None, "reading"),
     ("Vocabulary Vault", None, "vocabulary"),
+    ("Sentence & Paragraph Gym", None, "gym"),
     ("Game Arena", None, "game arena"),
 ]
 

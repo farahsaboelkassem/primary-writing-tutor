@@ -30,18 +30,19 @@ NAV_VAULT = "📚 Vocabulary Vault"
 NAV_GRAMMAR = "✏️ Grammar & Punctuation"
 NAV_LANGUAGE = "🎭 Language Arts"
 NAV_SPELLING = "🐝 Spelling & Phonics"
+NAV_GYM = "🏋️ Sentence & Paragraph Gym"
 NAV_GAMES = "🎮 Game Arena"
 NAV_PROGRESS = "🏆 Progress & Badges"
 
 NAV_OPTIONS = [
     NAV_HOME, NAV_DOJO, NAV_ARENA, NAV_READING, NAV_VAULT,
-    NAV_GRAMMAR, NAV_LANGUAGE, NAV_SPELLING, NAV_GAMES, NAV_PROGRESS,
+    NAV_GRAMMAR, NAV_LANGUAGE, NAV_GYM, NAV_SPELLING, NAV_GAMES, NAV_PROGRESS,
 ]
 
 # Words found in the activity log's section_name for each section.
 SECTION_WORD = {
     NAV_ARENA: "marking arena", NAV_READING: "reading", NAV_VAULT: "vocabulary",
-    NAV_GRAMMAR: "grammar", NAV_LANGUAGE: "language", NAV_SPELLING: "spell",
+    NAV_GRAMMAR: "grammar", NAV_LANGUAGE: "language", NAV_SPELLING: "spell", NAV_GYM: "gym",
 }
 
 TILES = [
@@ -51,6 +52,7 @@ TILES = [
     (NAV_VAULT, "📚", "Vocabulary Vault", "Collect new words and play word games."),
     (NAV_GRAMMAR, "✏️", "Grammar & Punctuation", "Practise sentences, nouns, verbs and punctuation."),
     (NAV_LANGUAGE, "🎭", "Language Arts", "Explore word meanings, synonyms, prefixes and more."),
+    (NAV_GYM, "🏋️", "Sentence & Paragraph Gym", "Quick drills that link choppy sentences into smooth, strong paragraphs."),
     (NAV_SPELLING, "🐝", "Spelling & Phonics", "Learn spelling rules and phonics, then buzz through a practice drill."),
     (NAV_GAMES, "🎮", "Game Arena", "Play learning games and win bonus XP."),
     (NAV_PROGRESS, "🏆", "Progress & Badges", "See your badges and how far you have come."),
@@ -61,7 +63,7 @@ SKILL_TIPS = {
     "Wc": (NAV_DOJO, "✨", "Grow your ideas", "Build your next piece step by step and add exciting details."),
     "Wv": (NAV_VAULT, "🎨", "Power up your words", "Collect new words and phrases to make your writing sparkle."),
     "Wg": (NAV_GRAMMAR, "✏️", "Sharpen your grammar and punctuation", "A few quick lessons will help your sentences shine."),
-    "Ws": (NAV_DOJO, "🧱", "Strengthen how your writing is built", "Practise how paragraphs and ideas fit together."),
+    "Ws": (NAV_GYM, "🏋️", "Train your sentences and paragraphs", "Short drills on linking ideas and building stronger paragraphs."),
     "Ww": (NAV_SPELLING, "🐝", "Work on spelling patterns", "Learn a spelling rule, then try the practice drill."),
 }
 SKILL_KEYS = {"Wc": "wc_score", "Wv": "wv_score", "Wg": "wg_score", "Ws": "ws_score", "Ww": "ww_score"}
@@ -84,19 +86,19 @@ if os.path.isdir(_MAP_DIR):
 MAP_POS = {
     NAV_DOJO: (170, 190), NAV_ARENA: (480, 165), NAV_GAMES: (810, 200),
     NAV_READING: (110, 400), NAV_VAULT: (400, 370), NAV_LANGUAGE: (700, 390),
-    NAV_GRAMMAR: (250, 590), NAV_SPELLING: (560, 590), NAV_PROGRESS: (860, 570),
+    NAV_GRAMMAR: (140, 590), NAV_GYM: (350, 618), NAV_SPELLING: (560, 590), NAV_PROGRESS: (790, 570),
 }
-MAP_TRAIL = [NAV_DOJO, NAV_ARENA, NAV_GAMES, NAV_LANGUAGE, NAV_PROGRESS, NAV_SPELLING, NAV_GRAMMAR, NAV_READING, NAV_VAULT]
-MAP_TRAIL_PHONE = [NAV_DOJO, NAV_ARENA, NAV_VAULT, NAV_READING, NAV_GRAMMAR, NAV_SPELLING, NAV_LANGUAGE, NAV_GAMES, NAV_PROGRESS]
+MAP_TRAIL = [NAV_DOJO, NAV_ARENA, NAV_GAMES, NAV_LANGUAGE, NAV_PROGRESS, NAV_SPELLING, NAV_GYM, NAV_GRAMMAR, NAV_READING, NAV_VAULT]
+MAP_TRAIL_PHONE = [NAV_DOJO, NAV_ARENA, NAV_VAULT, NAV_READING, NAV_GRAMMAR, NAV_GYM, NAV_SPELLING, NAV_LANGUAGE, NAV_GAMES, NAV_PROGRESS]
 MAP_LABEL = {
     NAV_DOJO: "Writing Dojo", NAV_ARENA: "Marking Arena", NAV_READING: "Reading", NAV_VAULT: "Vocab Vault",
-    NAV_GRAMMAR: "Grammar", NAV_LANGUAGE: "Language Arts", NAV_SPELLING: "Spelling", NAV_GAMES: "Game Arena",
+    NAV_GRAMMAR: "Grammar", NAV_LANGUAGE: "Language Arts", NAV_SPELLING: "Spelling", NAV_GAMES: "Game Arena", NAV_GYM: "Sentence Gym",
     NAV_PROGRESS: "Progress",
 }
 MAP_DECO = {
     NAV_DOJO: ("🌸", "🎋"), NAV_ARENA: ("🔥", "🚩"), NAV_READING: ("🌲", "🍄"), NAV_VAULT: ("💎", "🪙"),
     NAV_GRAMMAR: ("⛰️", "🌿"), NAV_LANGUAGE: ("🌺", "🎪"), NAV_SPELLING: ("🌻", "🍯"), NAV_GAMES: ("⭐", "🌙"),
-    NAV_PROGRESS: ("🏝️", "⚓"),
+    NAV_PROGRESS: ("🏝️", "⚓"), NAV_GYM: ("💪", "🥇"),
 }
 
 
@@ -116,7 +118,7 @@ def _map_args(items, ctx, name, lower, chips, is_new):
     next_stop = next((i["nav"] for i in items if not i["done"]), None)
     all_done = bool(items) and next_stop is None
     phone_x = {nav: 150 if k % 2 == 0 else 450 for k, nav in enumerate(MAP_TRAIL_PHONE)}
-    phone_y = {nav: 215 + k * 100 for k, nav in enumerate(MAP_TRAIL_PHONE)}
+    phone_y = {nav: 200 + k * 92 for k, nav in enumerate(MAP_TRAIL_PHONE)}
     locations = []
     for nav, icon, title, desc in TILES:
         n_open, n_done = open_by.get(nav, 0), done_by.get(nav, 0)
@@ -447,6 +449,8 @@ def build_todo(data, lower):
         add("reading", NAV_READING, "📖", "Read a short passage", "Read, then answer a few questions about it.")
     if not seen_in(NAV_GRAMMAR, since=week_ago):
         add("grammar", NAV_GRAMMAR, "🧩", "Do a grammar lesson", "Short lessons on sentences, nouns, verbs and more.")
+    if not seen_in(NAV_GYM, since=week_ago):
+        add("gym", NAV_GYM, "🏋️", "Train in the Sentence & Paragraph Gym", "Short drills that link choppy sentences into smooth paragraphs.")
     if not seen_in(NAV_LANGUAGE, since=week_ago):
         add("language", NAV_LANGUAGE, "🎭", "Explore language", "Word meanings, synonyms, prefixes and more.")
 
