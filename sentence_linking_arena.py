@@ -285,7 +285,7 @@ def _deterministic_rewrite_check(user_text: str, drill: dict) -> tuple[bool, str
         return False, "Start your sentence with a capital letter."
 
     lowered = text.lower()
-    first_word = lowered.split()[0].strip(",.!?;:'"")
+    first_word = lowered.split()[0].strip(",.!?;:'\"")
     forbidden = drill.get("forbidden_starters", [])
     if first_word in forbidden:
         return (
