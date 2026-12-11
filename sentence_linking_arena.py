@@ -9,13 +9,11 @@ DEFAULT_CSV_PATH = "sentence_linking_drills.csv"
 
 
 def _lesson_sort_key(lesson_code: str) -> tuple[int, str]:
-    """Extracts numeric order from codes like L1, L2, ..., L10 so Lesson 2 comes before Lesson 10."""
     match = re.search(r"(\d+)", str(lesson_code or ""))
     num = int(match.group(1)) if match else 9999
     return (num, str(lesson_code or ""))
 
 
-# Default 3-slide explainer carousel per lesson (can also be overridden via CSV columns if desired)
 DEFAULT_LESSON_CAROUSELS = {
     "L1": [
         {
@@ -75,8 +73,8 @@ DEFAULT_LESSON_CAROUSELS = {
             "badge": "Slide 2 of 3 · Watch Out for Tricky Openers!",
             "title": "Match the Subject After the Comma",
             "body": "When you start with an **-ing** action, the person doing that action **must** come right after the comma.",
-            "before": "Walking into the dark lab, the monitor flickered at Omar. ❌",
-            "after": "**Walking into the dark lab, Omar** noticed the flickering monitor. ✅",
+            "before": "Walking into the dark lab, the monitor flickered at Omar.",
+            "after": "**Walking into the dark lab, Omar** noticed the flickering monitor.",
         },
         {
             "badge": "Slide 3 of 3 · What's Expected",
@@ -97,7 +95,7 @@ DEFAULT_LESSON_CAROUSELS = {
         {
             "badge": "Slide 2 of 3 · How to Do It",
             "title": "Two Easy Bridge Moves",
-            "body": "• **Time Bridge:** Use *First,*, *Next,*, *After that,*, or *Finally,* for steps.\n• **Echo Bridge:** Pick up an important noun from the end of Sentence 1 and reuse it in Sentence 2.",
+            "body": "- **Time Bridge:** Use *First,*, *Next,*, *After that,*, or *Finally,* for steps.\n- **Echo Bridge:** Pick up an important noun from the end of Sentence 1 and reuse it in Sentence 2.",
             "before": "First, plant the seeds in damp soil. Put the pot by a window.",
             "after": "First, plant the seeds in damp soil. **Next,** place the pot near a sunny window.",
         },
@@ -120,16 +118,16 @@ DEFAULT_LESSON_CAROUSELS = {
         {
             "badge": "Slide 2 of 3 · How to Do It",
             "title": "Test Every Sentence Against the Topic",
-            "body": "Ask yourself: *'Does this sentence explain, prove, or give an example of the topic sentence?'* If not, it does not belong in the paragraph.",
-            "before": "Topic: Honeybees protect their hive. → My uncle bought a bicycle.",
-            "after": "Topic: Honeybees protect their hive. → **Worker bees** fan their wings to keep the hive cool.",
+            "body": "Ask yourself: *Does this sentence explain, prove, or give an example of the topic sentence?* If not, it does not belong in the paragraph.",
+            "before": "Topic: Honeybees protect their hive. -> My uncle bought a bicycle.",
+            "after": "Topic: Honeybees protect their hive. -> **Worker bees** fan their wings to keep the hive cool.",
         },
         {
             "badge": "Slide 3 of 3 · What's Expected",
             "title": "Your Drill Checklist",
             "body": "1. Read the **Topic** line at the top of the snippet.\n2. Select the sentence that directly supports that exact main idea.",
-            "before": "Pick the unrelated detail ❌",
-            "after": "Pick the supporting detail that stays on topic ✅",
+            "before": "My uncle bought a new bicycle yesterday.",
+            "after": "Guard bees watch the entrance to stop intruders from entering.",
         },
     ],
     "L6": [
@@ -143,16 +141,16 @@ DEFAULT_LESSON_CAROUSELS = {
         {
             "badge": "Slide 2 of 3 · Connector Cheat Sheet",
             "title": "Match the Connector to Its Job",
-            "body": "• **Contrast (twist/surprise):** *however, although, on the other hand*\n• **Cause & Result (outcome):** *therefore, as a result, consequently*",
+            "body": "- **Contrast:** *however, although, on the other hand*\n- **Cause & Result:** *therefore, as a result, consequently*",
             "before": "Heavy silt blocked the canal; meanwhile, farmers cleared it.",
             "after": "Heavy silt blocked the canal; **therefore,** farmers had to clear the channel.",
         },
         {
             "badge": "Slide 3 of 3 · What's Expected",
             "title": "Your Drill Checklist",
-            "body": "1. Decide whether Sentence 2 shows a **twist** or a **result**.\n2. Choose the connector that matches that logical relationship.",
-            "before": "Guess any transition word ❌",
-            "after": "Match contrast vs. result connectors accurately ✅",
+            "body": "1. Decide whether Sentence 2 shows a **contrast** or a **result**.\n2. Choose the connector that matches that logical relationship.",
+            "before": "Heavy silt blocked the canal; meanwhile, farmers cleared it.",
+            "after": "Heavy silt blocked the canal; **therefore,** farmers cleared the channel.",
         },
     ],
     "L7": [
@@ -181,14 +179,25 @@ DEFAULT_LESSON_CAROUSELS = {
 }
 
 
+def _emit_activity(log_activity: Optional[Callable], event_name: str, payload: dict):
+    if log_activity is None:
+        return
+    try:
+        log_activity(event_name, payload)
+    except TypeError:
+        try:
+            log_activity(payload)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
 def load_drill_bank(
     csv_path: str = DEFAULT_CSV_PATH,
     supabase_client=None,
     table_name: str = "sentence_linking_drills",
 ) -> list[dict]:
-    """
-    Loads drills from Supabase if supplied and reachable; otherwise falls back to local CSV.
-    """
     rows = []
     if supabase_client is not None:
         try:
@@ -235,16 +244,13 @@ def load_drill_bank(
         if item["drill_id"]:
             cleaned.append(item)
 
-    # Sort all drills in logical lesson order: L1 -> L2 -> L3 ... then drill_id
     cleaned.sort(key=lambda d: (_lesson_sort_key(d["lesson_code"]), d["drill_id"]))
     return cleaned
 
 
 def _get_slides_for_lesson(lesson_code: str, lesson_title: str, sample_drill: dict) -> list[dict]:
-    """Returns the 3-slide explainer carousel for a lesson, generating a sensible fallback for new lessons."""
     if lesson_code in DEFAULT_LESSON_CAROUSELS:
         return DEFAULT_LESSON_CAROUSELS[lesson_code]
-
     return [
         {
             "badge": "Slide 1 of 3 · The Goal",
@@ -271,47 +277,32 @@ def _get_slides_for_lesson(lesson_code: str, lesson_title: str, sample_drill: di
 
 
 def _deterministic_rewrite_check(user_text: str, drill: dict) -> tuple[bool, str]:
-    """
-    Fast zero-token rule check for 1-sentence rewrite drills before or instead of LLM grading.
-    """
     text = (user_text or "").strip()
     if len(text.split()) < 4:
         return False, "Write a complete sentence with at least 4 words."
-
     if text[-1] not in ".!?":
         return False, "End your sentence with a period (.), exclamation mark (!), or question mark (?)."
-
     if not text[0].isupper():
         return False, "Start your sentence with a capital letter."
-
     lowered = text.lower()
-    first_word = lowered.split()[0].strip(",.!?;:'\"")
+    punct_chars = ",.!?;:" + chr(39) + chr(34) + "`"
+    first_word = lowered.split()[0].strip(punct_chars)
     forbidden = drill.get("forbidden_starters", [])
     if first_word in forbidden:
-        return (
-            False,
-            f"Otis noticed your sentence still starts with '{first_word}'. Try a time phrase, place phrase, or connector instead!",
-        )
-
+        return False, f"Otis noticed your sentence still starts with '{first_word}'. Try a time phrase, place phrase, or connector instead!"
     req_keywords = drill.get("required_keywords", [])
     if req_keywords and not any(kw in lowered for kw in req_keywords):
         sample_kw = ", ".join(req_keywords[:4])
-        return (
-            False,
-            f"Try linking your idea using one of the target connectors or bridge words (e.g., {sample_kw}).",
-        )
-
+        return False, f"Try linking your idea using one of the target connectors or bridge words (e.g., {sample_kw})."
     return True, f"Great job! {drill.get('explanation', '')}".strip()
 
 
 def _render_lesson_carousel(lesson_code: str, lesson_title: str, sample_drill: dict):
-    """Renders an interactive step-by-step explainer carousel before the lesson drills."""
     slides = _get_slides_for_lesson(lesson_code, lesson_title, sample_drill)
     slide_key = f"gym_slide_{lesson_code}"
     st.session_state.setdefault(slide_key, 0)
     current_slide = st.session_state[slide_key] % len(slides)
     slide = slides[current_slide]
-
     with st.container(border=True):
         top_left, top_right = st.columns([3, 1])
         with top_left:
@@ -320,9 +311,7 @@ def _render_lesson_carousel(lesson_code: str, lesson_title: str, sample_drill: d
         with top_right:
             dots = " ".join(["●" if i == current_slide else "○" for i in range(len(slides))])
             st.markdown(f"<div style='text-align:right; font-size:1.1rem; padding-top:0.4rem;'>{dots}</div>", unsafe_allow_html=True)
-
         st.markdown(slide["body"])
-
         if slide.get("before") or slide.get("after"):
             ex1, ex2 = st.columns(2)
             if slide.get("before"):
@@ -333,17 +322,13 @@ def _render_lesson_carousel(lesson_code: str, lesson_title: str, sample_drill: d
                 with ex2:
                     st.markdown("**After (Upgraded)**")
                     st.success(slide["after"])
-
         c_prev, c_mid, c_next = st.columns([1, 2, 1])
         with c_prev:
             if st.button("◀ Prev Tip", key=f"c_prev_{lesson_code}", disabled=(current_slide == 0), use_container_width=True):
                 st.session_state[slide_key] = max(0, current_slide - 1)
                 st.rerun()
         with c_mid:
-            st.markdown(
-                f"<div style='text-align:center; color:gray; padding-top:0.35rem;'>Guide Card {current_slide + 1} of {len(slides)}</div>",
-                unsafe_allow_html=True,
-            )
+            st.markdown(f"<div style='text-align:center; color:gray; padding-top:0.35rem;'>Guide Card {current_slide + 1} of {len(slides)}</div>", unsafe_allow_html=True)
         with c_next:
             if current_slide < len(slides) - 1:
                 if st.button("Next Tip ▶", key=f"c_next_{lesson_code}", type="primary", use_container_width=True):
@@ -358,29 +343,22 @@ def render_sentence_linking_arena(
     supabase_client=None,
     award_xp_callback: Optional[Callable[[int, str], None]] = None,
     ai_eval_callback: Optional[Callable[[str, dict], tuple[bool, str]]] = None,
+    log_activity: Optional[Callable] = None,
+    **kwargs,
 ):
-    """
-    Renders the Sentence & Paragraph Gym in Streamlit with sequential Lessons (Lesson 1, Lesson 2, ...)
-    and an interactive explainer carousel before each lesson's drills.
-    """
     st.markdown("## 🏋️ Sentence & Paragraph Gym")
     st.caption("Workout drills to upgrade choppy sentences and build stronger, better-linked paragraphs—one lesson at a time.")
-
     drills = load_drill_bank(csv_path=csv_path, supabase_client=supabase_client)
     if not drills:
         st.error(f"No drills found. Make sure `{csv_path}` exists in your app directory.")
         return
-
     st.session_state.setdefault("sl_completed_ids", set())
     st.session_state.setdefault("sl_xp_earned", 0)
     st.session_state.setdefault("sl_streak", 0)
     st.session_state.setdefault("sl_feedback", None)
-
-    # Group drills strictly by sequential Lesson Code (L1, L2, L3, ...)
     lessons_ordered = []
     lessons_by_label = {}
     lesson_meta = {}
-
     for d in drills:
         num_match = re.search(r"(\d+)", d["lesson_code"])
         lesson_num = num_match.group(1) if num_match else d["lesson_code"]
@@ -390,80 +368,49 @@ def render_sentence_linking_arena(
             lessons_by_label[label] = []
             lesson_meta[label] = (d["lesson_code"], d["lesson_title"])
         lessons_by_label[label].append(d)
-
-    # Sequential Lesson Selector + Overall Progress
     total_completed = len(st.session_state["sl_completed_ids"])
     col_les, col_xp, col_str = st.columns([2.6, 1, 1])
     with col_les:
-        lesson_label = st.selectbox(
-            "Choose Lesson (in order)",
-            options=lessons_ordered,
-            key="gym_lesson_select",
-        )
+        lesson_label = st.selectbox("Choose Lesson (in order)", options=lessons_ordered, key="gym_lesson_select")
     with col_xp:
         st.metric("Gym XP", f"{st.session_state['sl_xp_earned']} XP")
     with col_str:
         st.metric("Streak", f"{st.session_state['sl_streak']} 🔥")
-
     active_drills = lessons_by_label.get(lesson_label, [])
     if not active_drills:
         st.info("No drills available for this lesson yet.")
         return
-
     lesson_code, lesson_title = lesson_meta[lesson_label]
-
-    # 1. Pre-Lesson Explainer Carousel (What to do + Before/After examples)
     _render_lesson_carousel(lesson_code, lesson_title, active_drills[0])
-
     st.markdown("---")
-
-    # 2. Lesson Progress Strip
     completed_in_lesson = sum(1 for d in active_drills if d["drill_id"] in st.session_state["sl_completed_ids"])
     st.markdown(f"**Lesson Progress:** `{completed_in_lesson} / {len(active_drills)}` drills completed · Total Gym Completed: `{total_completed} / {len(drills)}`")
     st.progress(completed_in_lesson / max(len(active_drills), 1))
-
-    # Pick current drill in this lesson
     idx_key = f"gym_idx_{lesson_code}"
     st.session_state.setdefault(idx_key, 0)
     current_idx = st.session_state[idx_key] % len(active_drills)
     drill = active_drills[current_idx]
-
-    # 3. Active Drill Card
     with st.container(border=True):
         badge_status = "✅ Completed" if drill["drill_id"] in st.session_state["sl_completed_ids"] else f"⭐ +{drill['xp_reward']} XP"
         st.markdown(f"**Drill {current_idx + 1} of {len(active_drills)}** · `{drill['drill_id']}` · {badge_status}")
         st.markdown(f"### {drill['prompt_text']}")
-
         if drill["context_snippet"]:
             st.markdown(f"> {drill['context_snippet']}")
-
         form_key = f"gym_form_{drill['drill_id']}_{current_idx}"
         with st.form(key=form_key):
             user_response = ""
             if drill["drill_type"] in ("mcq", "chip"):
                 options = [opt for opt in [drill["option_a"], drill["option_b"], drill["option_c"]] if opt]
-                user_response = st.radio(
-                    "Choose the best option:",
-                    options=options,
-                    index=None,
-                    key=f"radio_{form_key}",
-                )
+                user_response = st.radio("Choose the best option:", options=options, index=None, key=f"radio_{form_key}")
             else:
-                user_response = st.text_input(
-                    "Type your improved sentence:",
-                    placeholder="Write one complete, linked sentence...",
-                    key=f"input_{form_key}",
-                )
-
+                user_response = st.text_input("Type your improved sentence:", placeholder="Write one complete, linked sentence...", key=f"input_{form_key}")
             submitted = st.form_submit_button("Check Answer", type="primary")
-
         if submitted:
             if not user_response:
                 st.warning("Please select or type an answer before checking.")
             else:
                 passed = False
                 feedback_msg = ""
-
                 if drill["drill_type"] in ("mcq", "chip"):
                     passed = user_response.strip().lower() == drill["correct_answer"].strip().lower()
                     if passed:
@@ -474,19 +421,20 @@ def render_sentence_linking_arena(
                     passed, feedback_msg = _deterministic_rewrite_check(user_response, drill)
                     if passed and ai_eval_callback is not None:
                         passed, feedback_msg = ai_eval_callback(user_response, drill)
-
                 st.session_state["sl_feedback"] = (drill["drill_id"], passed, feedback_msg)
-
                 if passed:
                     st.session_state["sl_streak"] += 1
+                    xp_gained = 0
                     if drill["drill_id"] not in st.session_state["sl_completed_ids"]:
                         st.session_state["sl_completed_ids"].add(drill["drill_id"])
-                        st.session_state["sl_xp_earned"] += drill["xp_reward"]
+                        xp_gained = drill["xp_reward"]
+                        st.session_state["sl_xp_earned"] += xp_gained
                         if award_xp_callback is not None:
-                            award_xp_callback(drill["xp_reward"], f"Gym {drill['drill_id']}")
+                            award_xp_callback(xp_gained, f"Gym {drill['drill_id']}")
+                    _emit_activity(log_activity, "sentence_gym_drill_passed", {"arena": "sentence_paragraph_gym", "drill_id": drill["drill_id"], "lesson_code": drill["lesson_code"], "passed": True, "xp_awarded": xp_gained})
                 else:
                     st.session_state["sl_streak"] = 0
-
+                    _emit_activity(log_activity, "sentence_gym_drill_retry", {"arena": "sentence_paragraph_gym", "drill_id": drill["drill_id"], "lesson_code": drill["lesson_code"], "passed": False})
         fb = st.session_state.get("sl_feedback")
         if fb and fb[0] == drill["drill_id"]:
             _, is_ok, msg = fb
@@ -496,8 +444,6 @@ def render_sentence_linking_arena(
                     st.caption(f"**WAGOLL Sample:** {drill['correct_answer']}")
             else:
                 st.error(msg)
-
-        # Navigation row (including quick jump to next lesson when finished)
         nav1, nav2, nav3 = st.columns([1, 1, 1.3])
         with nav1:
             if st.button("⬅️ Previous Drill", key=f"prev_{form_key}", use_container_width=True):
