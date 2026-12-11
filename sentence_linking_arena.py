@@ -1,54 +1,201 @@
 import os
 import csv
-import json
-import random
+import re
 from typing import Callable, Optional
 import streamlit as st
 
-import game_common as gc
 
 DEFAULT_CSV_PATH = "sentence_linking_drills.csv"
-SECTION_NAME = "Sentence & Paragraph Gym"   # the word "gym" in this name is how Home and reports find the section
 
 
-@st.cache_data(ttl=600, show_spinner=False)
-def _load_cached(_client, csv_path: str, table_name: str) -> list[dict]:
-    return load_drill_bank(csv_path=csv_path, supabase_client=_client, table_name=table_name)
+def _lesson_sort_key(lesson_code: str) -> tuple[int, str]:
+    """Extracts numeric order from codes like L1, L2, ..., L10 so Lesson 2 comes before Lesson 10."""
+    match = re.search(r"(\d+)", str(lesson_code or ""))
+    num = int(match.group(1)) if match else 9999
+    return (num, str(lesson_code or ""))
 
 
-def _diagnose(client, table_name="sentence_linking_drills") -> str:
-    """Why did the drills not load? A short plain-English reason for the teacher note."""
-    if client is None:
-        return "no database connection (check the Supabase secrets)."
-    try:
-        res = client.table(table_name).select("drill_id").limit(1).execute()
-    except Exception as exc:
-        return f"the query failed: {type(exc).__name__}: {str(exc)[:200]}"
-    if not res.data:
-        return ("the query worked but returned 0 rows. Either the table is empty, or Row Level Security is on with no "
-                "SELECT policy (and the app is using the anon key).")
-    return "the table is readable, so the rows were skipped as unusable (check drill_id values)."
+# Default 3-slide explainer carousel per lesson (can also be overridden via CSV columns if desired)
+DEFAULT_LESSON_CAROUSELS = {
+    "L1": [
+        {
+            "badge": "Slide 1 of 3 · The Goal",
+            "title": "Ditch Repetitive 'He / It / Name' Starters",
+            "body": "When every sentence starts with **He**, **It**, or a character's name, your writing sounds choppy like a list. In this lesson, you will spot repetitive starters and swap them for fresher openings.",
+            "before": "Tom walked to the pond. He saw a green frog. It jumped onto a lily pad.",
+            "after": "Tom walked to the pond. **With a loud splash,** the frog leaped onto a lily pad.",
+        },
+        {
+            "badge": "Slide 2 of 3 · How to Do It",
+            "title": "Move WHEN or WHERE to the Front",
+            "body": "Look for a time word or place phrase in your sentence and move it to the very front, followed by a **comma ( , )**.",
+            "before": "Sara walked out the front door minutes later.",
+            "after": "**Minutes later,** she walked out the front door.",
+        },
+        {
+            "badge": "Slide 3 of 3 · What's Expected",
+            "title": "Your Drill Checklist",
+            "body": "1. Read the short story snippet carefully.\n2. Pick or write an opening that **does not** begin with *He*, *It*, or the repeated name.\n3. Check for a **capital letter** at the start and **end punctuation** (`.`, `!`, `?`).",
+            "before": "He showed the key to his sister right away.",
+            "after": "**Right away,** Leo showed the rusty key to his sister.",
+        },
+    ],
+    "L2": [
+        {
+            "badge": "Slide 1 of 3 · The Goal",
+            "title": "Set the Scene with Time & Place Chips",
+            "body": "Strong writers tell the reader **when** or **where** the action happens before naming who did it. This pulls the reader right into the moment.",
+            "before": "The baker pulled warm bread from the oven.",
+            "after": "**Inside the cozy bakery,** the baker pulled warm bread from the oven.",
+        },
+        {
+            "badge": "Slide 2 of 3 · How to Do It",
+            "title": "Use a Scene-Setting Phrase + Comma",
+            "body": "Choose a clear place phrase (*In the attic,*, *Beneath the old oak tree,*) or time phrase (*At sunrise,*, *Right away,*) and put a comma right after it.",
+            "before": "He found a rusty key in the attic.",
+            "after": "**In the dusty attic,** Leo discovered a rusty key.",
+        },
+        {
+            "badge": "Slide 3 of 3 · What's Expected",
+            "title": "Your Drill Checklist",
+            "body": "1. Spot the repeated pronoun or name.\n2. Replace or rewrite the opener with a **when** or **where** phrase.\n3. Make sure your rewritten sentence is a complete thought.",
+            "before": "He was in the kitchen. He baked bread.",
+            "after": "**Early that morning,** the baker pulled warm loaves from the oven.",
+        },
+    ],
+    "L3": [
+        {
+            "badge": "Slide 1 of 3 · The Goal",
+            "title": "Upgrade Openers with Clauses & -ing Actions",
+            "body": "Instead of writing two short, disconnected sentences, combine or open them with a dependent clause (**Although**, **Because**) or an **-ing** action phrase.",
+            "before": "The trail looked steep and rocky. The scouts reached the summit before noon.",
+            "after": "**Although the trail looked steep and rocky,** the scouts reached the summit before noon.",
+        },
+        {
+            "badge": "Slide 2 of 3 · Watch Out for Tricky Openers!",
+            "title": "Match the Subject After the Comma",
+            "body": "When you start with an **-ing** action, the person doing that action **must** come right after the comma.",
+            "before": "Walking into the dark lab, the monitor flickered at Omar. ❌",
+            "after": "**Walking into the dark lab, Omar** noticed the flickering monitor. ✅",
+        },
+        {
+            "badge": "Slide 3 of 3 · What's Expected",
+            "title": "Your Drill Checklist",
+            "body": "1. Avoid starting three sentences in a row with the same noun or pronoun.\n2. Use **Because**, **Although**, or an **-ing** phrase cleanly.\n3. Check that the comma separates the opener from the main clause.",
+            "before": "The scientist measured it. The scientist heated it. The scientist recorded it.",
+            "after": "**Once the bubbles appeared,** she recorded the temperature rise.",
+        },
+    ],
+    "L4": [
+        {
+            "badge": "Slide 1 of 3 · The Goal",
+            "title": "Build Time-Order & Echo-Word Bridges",
+            "body": "Sentences in a paragraph should hold hands, not stand apart. Link Sentence 2 to Sentence 1 using **sequence words** (*First, Next, Finally*) or by **echoing a key noun**.",
+            "before": "The hikers reached a narrow wooden bridge. Something creaked.",
+            "after": "The hikers reached a narrow wooden bridge. **That shaky bridge** creaked with every step.",
+        },
+        {
+            "badge": "Slide 2 of 3 · How to Do It",
+            "title": "Two Easy Bridge Moves",
+            "body": "• **Time Bridge:** Use *First,*, *Next,*, *After that,*, or *Finally,* for steps.\n• **Echo Bridge:** Pick up an important noun from the end of Sentence 1 and reuse it in Sentence 2.",
+            "before": "First, plant the seeds in damp soil. Put the pot by a window.",
+            "after": "First, plant the seeds in damp soil. **Next,** place the pot near a sunny window.",
+        },
+        {
+            "badge": "Slide 3 of 3 · What's Expected",
+            "title": "Your Drill Checklist",
+            "body": "1. Read Sentence 1 to find the key idea or step.\n2. Pick the bridge word or follow-up sentence that connects directly to it.\n3. Skip any option that jumps to a random topic.",
+            "before": "The puppy chewed my slipper. My favorite color is blue.",
+            "after": "The puppy chewed my slipper. **That slipper** now has two teeth marks in it.",
+        },
+    ],
+    "L5": [
+        {
+            "badge": "Slide 1 of 3 · The Goal",
+            "title": "Stay Locked on One Topic",
+            "body": "Every sentence in a paragraph has one job: support the **topic sentence**. If a sentence wanders off to a new subject, cut it!",
+            "before": "Honeybees keep their hive clean and safe. Bears like to sleep in winter.",
+            "after": "Honeybees keep their hive clean and safe. **Guard bees** watch the entrance to stop intruders.",
+        },
+        {
+            "badge": "Slide 2 of 3 · How to Do It",
+            "title": "Test Every Sentence Against the Topic",
+            "body": "Ask yourself: *'Does this sentence explain, prove, or give an example of the topic sentence?'* If not, it does not belong in the paragraph.",
+            "before": "Topic: Honeybees protect their hive. → My uncle bought a bicycle.",
+            "after": "Topic: Honeybees protect their hive. → **Worker bees** fan their wings to keep the hive cool.",
+        },
+        {
+            "badge": "Slide 3 of 3 · What's Expected",
+            "title": "Your Drill Checklist",
+            "body": "1. Read the **Topic** line at the top of the snippet.\n2. Select the sentence that directly supports that exact main idea.",
+            "before": "Pick the unrelated detail ❌",
+            "after": "Pick the supporting detail that stays on topic ✅",
+        },
+    ],
+    "L6": [
+        {
+            "badge": "Slide 1 of 3 · The Goal",
+            "title": "Use Purpose Connectors (Contrast vs. Result)",
+            "body": "Instead of overusing *and* or *so*, pick a connector that shows the exact logical link between two ideas.",
+            "before": "Solar panels cost more upfront, and they lower bills for years.",
+            "after": "Solar panels cost more upfront; **however,** they lower electricity bills for years.",
+        },
+        {
+            "badge": "Slide 2 of 3 · Connector Cheat Sheet",
+            "title": "Match the Connector to Its Job",
+            "body": "• **Contrast (twist/surprise):** *however, although, on the other hand*\n• **Cause & Result (outcome):** *therefore, as a result, consequently*",
+            "before": "Heavy silt blocked the canal; meanwhile, farmers cleared it.",
+            "after": "Heavy silt blocked the canal; **therefore,** farmers had to clear the channel.",
+        },
+        {
+            "badge": "Slide 3 of 3 · What's Expected",
+            "title": "Your Drill Checklist",
+            "body": "1. Decide whether Sentence 2 shows a **twist** or a **result**.\n2. Choose the connector that matches that logical relationship.",
+            "before": "Guess any transition word ❌",
+            "after": "Match contrast vs. result connectors accurately ✅",
+        },
+    ],
+    "L7": [
+        {
+            "badge": "Slide 1 of 3 · The Goal",
+            "title": "Weave Lexical Bridges for Paragraph Flow",
+            "body": "Strong paragraphs carry a key concept from the end of one sentence straight into the next sentence—without falling back on *It* or *They*.",
+            "before": "Strong ocean currents carry tiny pieces of plastic far from shore. They hurt turtles.",
+            "after": "Strong ocean currents carry tiny pieces of plastic far from shore. **Because these currents spread microplastics so widely,** sea turtles often mistake them for food.",
+        },
+        {
+            "badge": "Slide 2 of 3 · How to Do It",
+            "title": "Echo Key Words + Vary Your Opener",
+            "body": "1. Spot the key nouns in Sentence 1 (*ocean currents*, *plastic*).\n2. Start Sentence 2 with a clause or phrase (**Because...**, **As these...**) that echoes one of those key words.",
+            "before": "They travel thousands of miles.",
+            "after": "**Carried by these powerful currents,** microplastics reach even remote beaches.",
+        },
+        {
+            "badge": "Slide 3 of 3 · What's Expected",
+            "title": "Your Drill Checklist",
+            "body": "1. Write **one complete sentence** that builds on Sentence 1.\n2. **Do not** begin with *It* or *They*.\n3. Include a bridge word echoing the topic (*currents*, *microplastics*, *plastic*, *ocean*).",
+            "before": "It is bad for ocean animals.",
+            "after": "**When marine animals swallow these plastics,** the waste can block their stomachs.",
+        },
+    ],
+}
 
 
-def _drop_invalid(key, options):
-    """Stop a remembered menu choice from crashing a menu whose options have changed."""
-    if key in st.session_state and st.session_state[key] not in list(options):
-        st.session_state.pop(key, None)
-
-
-def load_drill_bank(csv_path: str = DEFAULT_CSV_PATH, supabase_client=None, table_name: str = "sentence_linking_drills") -> list[dict]:
+def load_drill_bank(
+    csv_path: str = DEFAULT_CSV_PATH,
+    supabase_client=None,
+    table_name: str = "sentence_linking_drills",
+) -> list[dict]:
     """
-    Loads drills from Supabase if a client is supplied and reachable;
-    otherwise falls back to the local CSV seed file.
+    Loads drills from Supabase if supplied and reachable; otherwise falls back to local CSV.
     """
     rows = []
     if supabase_client is not None:
         try:
-            res = supabase_client.table(table_name).select("*").limit(5000).execute()
+            res = supabase_client.table(table_name).select("*").execute()
             if res.data:
                 rows = res.data
-        except Exception as exc:
-            print(f"[inky] gym: could not read {table_name}: {type(exc).__name__}: {exc}")
+        except Exception:
             rows = []
 
     if not rows and os.path.exists(csv_path):
@@ -56,17 +203,13 @@ def load_drill_bank(csv_path: str = DEFAULT_CSV_PATH, supabase_client=None, tabl
             reader = csv.DictReader(f)
             rows = list(reader)
 
-    cleaned, seen_ids = [], set()
+    cleaned = []
     for r in rows:
-        try:
-            xp = int(r.get("xp_reward") or 10)
-        except (TypeError, ValueError):
-            xp = 10
         item = {
             "drill_id": str(r.get("drill_id", "")).strip(),
-            "level": str(r.get("level", "LP")).strip().upper(),
+            "level": str(r.get("level", "")).strip().upper(),
             "skill_category": str(r.get("skill_category", "")).strip(),
-            "lesson_code": str(r.get("lesson_code", "")).strip(),
+            "lesson_code": str(r.get("lesson_code", "")).strip().upper(),
             "lesson_title": str(r.get("lesson_title", "")).strip(),
             "rule_tip": str(r.get("rule_tip", "")).strip(),
             "drill_type": str(r.get("drill_type", "mcq")).strip().lower(),
@@ -87,18 +230,49 @@ def load_drill_bank(csv_path: str = DEFAULT_CSV_PATH, supabase_client=None, tabl
                 if x.strip()
             ],
             "explanation": str(r.get("explanation", "")).strip(),
-            "xp_reward": xp,
+            "xp_reward": int(r.get("xp_reward") or 10),
         }
-        if item["drill_id"] and item["drill_id"] not in seen_ids:
-            seen_ids.add(item["drill_id"])
+        if item["drill_id"]:
             cleaned.append(item)
+
+    # Sort all drills in logical lesson order: L1 -> L2 -> L3 ... then drill_id
+    cleaned.sort(key=lambda d: (_lesson_sort_key(d["lesson_code"]), d["drill_id"]))
     return cleaned
+
+
+def _get_slides_for_lesson(lesson_code: str, lesson_title: str, sample_drill: dict) -> list[dict]:
+    """Returns the 3-slide explainer carousel for a lesson, generating a sensible fallback for new lessons."""
+    if lesson_code in DEFAULT_LESSON_CAROUSELS:
+        return DEFAULT_LESSON_CAROUSELS[lesson_code]
+
+    return [
+        {
+            "badge": "Slide 1 of 3 · The Goal",
+            "title": f"{lesson_code}: {lesson_title}",
+            "body": sample_drill.get("rule_tip") or "Practice upgrading your sentences and linking ideas smoothly.",
+            "before": sample_drill.get("context_snippet", ""),
+            "after": sample_drill.get("correct_answer", ""),
+        },
+        {
+            "badge": "Slide 2 of 3 · Example Walkthrough",
+            "title": "See How It Works",
+            "body": sample_drill.get("explanation") or "Compare the rough version with the upgraded version below.",
+            "before": sample_drill.get("context_snippet", ""),
+            "after": sample_drill.get("correct_answer", ""),
+        },
+        {
+            "badge": "Slide 3 of 3 · What's Expected",
+            "title": "Ready for Your Drills?",
+            "body": "Read each prompt carefully, apply the rule tip above, and check your answer to earn XP!",
+            "before": "",
+            "after": "",
+        },
+    ]
 
 
 def _deterministic_rewrite_check(user_text: str, drill: dict) -> tuple[bool, str]:
     """
     Fast zero-token rule check for 1-sentence rewrite drills before or instead of LLM grading.
-    Checks sentence completeness, forbidden repetitive starters (He/It/Name), and optional target words.
     """
     text = (user_text or "").strip()
     if len(text.split()) < 4:
@@ -111,7 +285,7 @@ def _deterministic_rewrite_check(user_text: str, drill: dict) -> tuple[bool, str
         return False, "Start your sentence with a capital letter."
 
     lowered = text.lower()
-    first_word = lowered.split()[0].strip(",.!?;:'\"")
+    first_word = lowered.split()[0].strip(",.!?;:'"")
     forbidden = drill.get("forbidden_starters", [])
     if first_word in forbidden:
         return (
@@ -130,117 +304,131 @@ def _deterministic_rewrite_check(user_text: str, drill: dict) -> tuple[bool, str
     return True, f"Great job! {drill.get('explanation', '')}".strip()
 
 
+def _render_lesson_carousel(lesson_code: str, lesson_title: str, sample_drill: dict):
+    """Renders an interactive step-by-step explainer carousel before the lesson drills."""
+    slides = _get_slides_for_lesson(lesson_code, lesson_title, sample_drill)
+    slide_key = f"gym_slide_{lesson_code}"
+    st.session_state.setdefault(slide_key, 0)
+    current_slide = st.session_state[slide_key] % len(slides)
+    slide = slides[current_slide]
+
+    with st.container(border=True):
+        top_left, top_right = st.columns([3, 1])
+        with top_left:
+            st.caption(f"🦉 **Otis's Lesson Guide** · {slide['badge']}")
+            st.markdown(f"#### {slide['title']}")
+        with top_right:
+            dots = " ".join(["●" if i == current_slide else "○" for i in range(len(slides))])
+            st.markdown(f"<div style='text-align:right; font-size:1.1rem; padding-top:0.4rem;'>{dots}</div>", unsafe_allow_html=True)
+
+        st.markdown(slide["body"])
+
+        if slide.get("before") or slide.get("after"):
+            ex1, ex2 = st.columns(2)
+            if slide.get("before"):
+                with ex1:
+                    st.markdown("**Before (Choppy / Weak)**")
+                    st.warning(slide["before"])
+            if slide.get("after"):
+                with ex2:
+                    st.markdown("**After (Upgraded)**")
+                    st.success(slide["after"])
+
+        c_prev, c_mid, c_next = st.columns([1, 2, 1])
+        with c_prev:
+            if st.button("◀ Prev Tip", key=f"c_prev_{lesson_code}", disabled=(current_slide == 0), use_container_width=True):
+                st.session_state[slide_key] = max(0, current_slide - 1)
+                st.rerun()
+        with c_mid:
+            st.markdown(
+                f"<div style='text-align:center; color:gray; padding-top:0.35rem;'>Guide Card {current_slide + 1} of {len(slides)}</div>",
+                unsafe_allow_html=True,
+            )
+        with c_next:
+            if current_slide < len(slides) - 1:
+                if st.button("Next Tip ▶", key=f"c_next_{lesson_code}", type="primary", use_container_width=True):
+                    st.session_state[slide_key] = current_slide + 1
+                    st.rerun()
+            else:
+                st.button("✅ Ready!", key=f"c_done_{lesson_code}", disabled=True, use_container_width=True)
+
+
 def render_sentence_linking_arena(
     csv_path: str = DEFAULT_CSV_PATH,
     supabase_client=None,
     award_xp_callback: Optional[Callable[[int, str], None]] = None,
     ai_eval_callback: Optional[Callable[[str, dict], tuple[bool, str]]] = None,
-    age_band=None,
-    log_activity: Optional[Callable] = None,
 ):
     """
-    Renders the Sentence & Linking Drill Arena in Streamlit.
-
-    Parameters
-    ----------
-    csv_path : str
-        Path to the seed CSV question bank.
-    supabase_client : optional
-        Supabase client instance if loading drills from DB instead of CSV.
-    award_xp_callback : optional callable(xp: int, reason: str)
-        Hook into Inkight's auth_progress / session XP tracker.
-    ai_eval_callback : optional callable(user_answer: str, drill: dict) -> (passed: bool, feedback: str)
-        Optional lightweight LLM grader for 'rewrite' drills after deterministic checks pass.
-    age_band : optional
-        The student's school stage text. Picks Lower or Upper Primary to start on.
-    log_activity : optional
-        The app's safe_log_activity. Called once when a mini-lesson is finished.
+    Renders the Sentence & Paragraph Gym in Streamlit with sequential Lessons (Lesson 1, Lesson 2, ...)
+    and an interactive explainer carousel before each lesson's drills.
     """
-    gc.celebrate()
     st.markdown("## 🏋️ Sentence & Paragraph Gym")
-    st.caption("Workout drills to upgrade choppy sentences and build stronger, better-linked paragraphs—one bite-sized rep at a time.")
+    st.caption("Workout drills to upgrade choppy sentences and build stronger, better-linked paragraphs—one lesson at a time.")
 
-    drills = _load_cached(supabase_client, csv_path, "sentence_linking_drills")
+    drills = load_drill_bank(csv_path=csv_path, supabase_client=supabase_client)
     if not drills:
-        _load_cached.clear()   # never keep an empty result: try again on the next run
-        st.info("The Gym is being set up. Come back soon!")
-        st.caption(f"Teacher note: no drills found. Supabase: {_diagnose(supabase_client)} "
-                   f"Fallback file `{csv_path}` was not found next to app.py either.")
+        st.error(f"No drills found. Make sure `{csv_path}` exists in your app directory.")
         return
 
-    # Initialize session state keys
     st.session_state.setdefault("sl_completed_ids", set())
     st.session_state.setdefault("sl_xp_earned", 0)
     st.session_state.setdefault("sl_streak", 0)
     st.session_state.setdefault("sl_feedback", None)
-    st.session_state.setdefault("sl_logged_lessons", set())
 
-    # Start on the student's own level, and follow them if they change their school stage.
-    if age_band is not None and st.session_state.get("sl_stage_seen") != str(age_band):
-        st.session_state["sl_stage_seen"] = str(age_band)
-        st.session_state["sl_level_select"] = "LP" if str(age_band).startswith("Lower") else "UP"
+    # Group drills strictly by sequential Lesson Code (L1, L2, L3, ...)
+    lessons_ordered = []
+    lessons_by_label = {}
+    lesson_meta = {}
 
-    # Top Filter Bar: Level -> Skill Category -> Lesson
-    col_lvl, col_cat, col_les = st.columns([1, 1.4, 1.8])
-    with col_lvl:
-        level_choice = st.selectbox(
-            "Level Track",
-            options=["LP", "UP"],
-            format_func=lambda x: "Lower Primary (LP)" if x == "LP" else "Upper Primary (UP)",
-            key="sl_level_select",
-        )
+    for d in drills:
+        num_match = re.search(r"(\d+)", d["lesson_code"])
+        lesson_num = num_match.group(1) if num_match else d["lesson_code"]
+        label = f"Lesson {lesson_num}: {d['lesson_title']} ({d['skill_category']})"
+        if label not in lessons_by_label:
+            lessons_ordered.append(label)
+            lessons_by_label[label] = []
+            lesson_meta[label] = (d["lesson_code"], d["lesson_title"])
+        lessons_by_label[label].append(d)
 
-    level_drills = [d for d in drills if d["level"] == level_choice]
-    categories = sorted(list({d["skill_category"] for d in level_drills}))
-    if not categories:
-        st.info("No drills are ready for this level yet. Try the other level track!")
-        return
-    _drop_invalid("sl_cat_select", categories)
-
-    with col_cat:
-        cat_choice = st.selectbox(
-            "Skill Focus",
-            options=categories,
-            key="sl_cat_select",
-        )
-
-    cat_drills = [d for d in level_drills if d["skill_category"] == cat_choice]
-    lessons_map = {}
-    for d in cat_drills:
-        label = f"{d['lesson_code']}: {d['lesson_title']}"
-        lessons_map.setdefault(label, []).append(d)
-
-    _drop_invalid("sl_lesson_select", list(lessons_map.keys()))
+    # Sequential Lesson Selector + Overall Progress
+    total_completed = len(st.session_state["sl_completed_ids"])
+    col_les, col_xp, col_str = st.columns([2.6, 1, 1])
     with col_les:
         lesson_label = st.selectbox(
-            "Mini-Lesson",
-            options=list(lessons_map.keys()),
-            key="sl_lesson_select",
+            "Choose Lesson (in order)",
+            options=lessons_ordered,
+            key="gym_lesson_select",
         )
+    with col_xp:
+        st.metric("Gym XP", f"{st.session_state['sl_xp_earned']} XP")
+    with col_str:
+        st.metric("Streak", f"{st.session_state['sl_streak']} 🔥")
 
-    active_drills = lessons_map.get(lesson_label, [])
+    active_drills = lessons_by_label.get(lesson_label, [])
     if not active_drills:
-        st.info("No drills available for this selection yet.")
+        st.info("No drills available for this lesson yet.")
         return
 
-    # Progress & XP Strip
+    lesson_code, lesson_title = lesson_meta[lesson_label]
+
+    # 1. Pre-Lesson Explainer Carousel (What to do + Before/After examples)
+    _render_lesson_carousel(lesson_code, lesson_title, active_drills[0])
+
+    st.markdown("---")
+
+    # 2. Lesson Progress Strip
     completed_in_lesson = sum(1 for d in active_drills if d["drill_id"] in st.session_state["sl_completed_ids"])
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Lesson Progress", f"{completed_in_lesson} / {len(active_drills)}")
-    m2.metric("Gym XP", f"{st.session_state['sl_xp_earned']} XP")
-    m3.metric("Current Streak", f"{st.session_state['sl_streak']} 🔥")
+    st.markdown(f"**Lesson Progress:** `{completed_in_lesson} / {len(active_drills)}` drills completed · Total Gym Completed: `{total_completed} / {len(drills)}`")
     st.progress(completed_in_lesson / max(len(active_drills), 1))
 
-    # Pick current drill index per lesson
-    idx_key = f"sl_idx_{level_choice}_{lesson_label}"
+    # Pick current drill in this lesson
+    idx_key = f"gym_idx_{lesson_code}"
     st.session_state.setdefault(idx_key, 0)
     current_idx = st.session_state[idx_key] % len(active_drills)
     drill = active_drills[current_idx]
 
-    # One-line rule reminder
-    st.info(f"**Otis's Rule Tip:** {drill['rule_tip']}")
-
-    # Drill Card Container
+    # 3. Active Drill Card
     with st.container(border=True):
         badge_status = "✅ Completed" if drill["drill_id"] in st.session_state["sl_completed_ids"] else f"⭐ +{drill['xp_reward']} XP"
         st.markdown(f"**Drill {current_idx + 1} of {len(active_drills)}** · `{drill['drill_id']}` · {badge_status}")
@@ -249,7 +437,7 @@ def render_sentence_linking_arena(
         if drill["context_snippet"]:
             st.markdown(f"> {drill['context_snippet']}")
 
-        form_key = f"sl_form_{drill['drill_id']}_{current_idx}"
+        form_key = f"gym_form_{drill['drill_id']}_{current_idx}"
         with st.form(key=form_key):
             user_response = ""
             if drill["drill_type"] in ("mcq", "chip"):
@@ -283,9 +471,7 @@ def render_sentence_linking_arena(
                     else:
                         feedback_msg = f"Not quite. Best answer: **{drill['correct_answer']}**. {drill['explanation']}"
                 else:
-                    # Step 1: Deterministic check first (0 tokens)
                     passed, feedback_msg = _deterministic_rewrite_check(user_response, drill)
-                    # Step 2: Optional LLM check if configured and deterministic check passed
                     if passed and ai_eval_callback is not None:
                         passed, feedback_msg = ai_eval_callback(user_response, drill)
 
@@ -297,26 +483,10 @@ def render_sentence_linking_arena(
                         st.session_state["sl_completed_ids"].add(drill["drill_id"])
                         st.session_state["sl_xp_earned"] += drill["xp_reward"]
                         if award_xp_callback is not None:
-                            award_xp_callback(drill["xp_reward"], f"Drill {drill['drill_id']}")
-                        gc.flash(f"⭐ +{drill['xp_reward']} XP")
-                        # One activity-log entry when the whole mini-lesson is finished.
-                        done_now = sum(1 for d in active_drills if d["drill_id"] in st.session_state["sl_completed_ids"])
-                        lesson_key = f"{level_choice}|{lesson_label}"
-                        if done_now == len(active_drills) and lesson_key not in st.session_state["sl_logged_lessons"]:
-                            st.session_state["sl_logged_lessons"].add(lesson_key)
-                            gc.queue_balloons()
-                            if log_activity is not None:
-                                log_activity(
-                                    "quiz", SECTION_NAME, lesson_label,
-                                    score_or_grade=f"{done_now}/{len(active_drills)}",
-                                    genre_or_skill=cat_choice,
-                                    xp_earned=sum(d["xp_reward"] for d in active_drills),
-                                )
+                            award_xp_callback(drill["xp_reward"], f"Gym {drill['drill_id']}")
                 else:
                     st.session_state["sl_streak"] = 0
-                st.rerun()   # refresh the progress, XP and streak numbers above
 
-        # Show feedback for active drill
         fb = st.session_state.get("sl_feedback")
         if fb and fb[0] == drill["drill_id"]:
             _, is_ok, msg = fb
@@ -327,20 +497,27 @@ def render_sentence_linking_arena(
             else:
                 st.error(msg)
 
-        # Navigation row
-        nav1, nav2, nav3 = st.columns([1, 1, 2])
+        # Navigation row (including quick jump to next lesson when finished)
+        nav1, nav2, nav3 = st.columns([1, 1, 1.3])
         with nav1:
-            if st.button("⬅️ Previous", key=f"prev_{form_key}"):
+            if st.button("⬅️ Previous Drill", key=f"prev_{form_key}", use_container_width=True):
                 st.session_state[idx_key] = (current_idx - 1) % len(active_drills)
                 st.session_state["sl_feedback"] = None
                 st.rerun()
         with nav2:
-            if st.button("Next Drill ➡️", key=f"next_{form_key}"):
+            if st.button("Next Drill ➡️", key=f"next_{form_key}", use_container_width=True):
                 st.session_state[idx_key] = (current_idx + 1) % len(active_drills)
                 st.session_state["sl_feedback"] = None
                 st.rerun()
+        with nav3:
+            curr_lesson_pos = lessons_ordered.index(lesson_label)
+            if curr_lesson_pos < len(lessons_ordered) - 1:
+                if st.button("Next Lesson ⏭️", key=f"next_les_{form_key}", use_container_width=True):
+                    st.session_state["gym_lesson_select"] = lessons_ordered[curr_lesson_pos + 1]
+                    st.session_state["sl_feedback"] = None
+                    st.rerun()
 
 
 if __name__ == "__main__":
-    st.set_page_config(page_title="Inkight - Sentence & Paragraph Gym", page_icon="🦉", layout="centered")
+    st.set_page_config(page_title="Inkight - Sentence & Paragraph Gym", page_icon="🏋️", layout="centered")
     render_sentence_linking_arena()
