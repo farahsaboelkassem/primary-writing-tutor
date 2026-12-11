@@ -16,6 +16,20 @@ def _load_cached(_client, csv_path: str, table_name: str) -> list[dict]:
     return load_drill_bank(csv_path=csv_path, supabase_client=_client, table_name=table_name)
 
 
+def _diagnose(client, table_name="sentence_linking_drills") -> str:
+    """Why did the drills not load? A short plain-English reason for the teacher note."""
+    if client is None:
+        return "no database connection (check the Supabase secrets)."
+    try:
+        res = client.table(table_name).select("drill_id").limit(1).execute()
+    except Exception as exc:
+        return f"the query failed: {type(exc).__name__}: {str(exc)[:200]}"
+    if not res.data:
+        return ("the query worked but returned 0 rows. Either the table is empty, or Row Level Security is on with no "
+                "SELECT policy (and the app is using the anon key).")
+    return "the table is readable, so the rows were skipped as unusable (check drill_id values)."
+
+
 def _drop_invalid(key, options):
     """Stop a remembered menu choice from crashing a menu whose options have changed."""
     if key in st.session_state and st.session_state[key] not in list(options):
@@ -30,10 +44,11 @@ def load_drill_bank(csv_path: str = DEFAULT_CSV_PATH, supabase_client=None, tabl
     rows = []
     if supabase_client is not None:
         try:
-            res = supabase_client.table(table_name).select("*").execute()
+            res = supabase_client.table(table_name).select("*").limit(5000).execute()
             if res.data:
                 rows = res.data
-        except Exception:
+        except Exception as exc:
+            print(f"[inky] gym: could not read {table_name}: {type(exc).__name__}: {exc}")
             rows = []
 
     if not rows and os.path.exists(csv_path):
@@ -147,8 +162,10 @@ def render_sentence_linking_arena(
 
     drills = _load_cached(supabase_client, csv_path, "sentence_linking_drills")
     if not drills:
+        _load_cached.clear()   # never keep an empty result: try again on the next run
         st.info("The Gym is being set up. Come back soon!")
-        st.caption(f"Teacher note: no drills found. Add rows to the Supabase table sentence_linking_drills, or put `{csv_path}` next to app.py.")
+        st.caption(f"Teacher note: no drills found. Supabase: {_diagnose(supabase_client)} "
+                   f"Fallback file `{csv_path}` was not found next to app.py either.")
         return
 
     # Initialize session state keys
