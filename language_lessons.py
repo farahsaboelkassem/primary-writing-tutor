@@ -1,10 +1,18 @@
 """Language Arts (vocabulary and language) lessons for The Writing Adventure.
 
+HOW IT IS ORGANISED
+-------------------
+* ONE list of lessons for everyone (no upper / lower primary split). Lessons are grouped into
+  TOPICS and each topic into SUBTOPICS. See TOPICS at the bottom of this file.
+* Every lesson lists the Cambridge Primary English 0058 framework codes it covers ("codes",
+  the Rv and Wv vocabulary and language objectives). The stage is read from those codes
+  (3Rv.01 = Stage 3), so lessons inside a subtopic run easiest first.
+* To add a lesson: write it in a list below, then add its id to a subtopic in TOPICS.
+
 HOW TO EDIT
 -----------
-* Each level (lower / upper) has a list of lessons.
-* A lesson has: id, emoji, title, blurb, codes (the framework statements it covers),
-  intro, rules (a heading, some text and examples) and a tip.
+* A lesson has: id, emoji, title, blurb, codes, intro, rules (a heading, some text and
+  examples) and a tip.
 * Practice questions use Q(kind, question, correct_answer, [wrong answers], explanation).
   - kind is "spot" (reading: find it, understand it) or "use" (writing: apply it).
   - Always type the CORRECT answer first. The app shuffles the answers for the child.
@@ -597,15 +605,412 @@ UPPER_LESSONS = [
 ]
 
 
-LEVELS = {
-    "lower": {
-        "label": "Lower primary (KS1)",
-        "framework": "Vocabulary and language (3Rv and 3Wv)",
-        "lessons": LOWER_LESSONS,
+# =====================================================================
+# LESSONS ADDED TO COVER THE WHOLE FRAMEWORK (Stages 1 to 5)
+# =====================================================================
+_NEW = [
+    {
+        "id": "k1_picture_clues",
+        "emoji": "🖼️",
+        "title": "Pictures and clues for new words",
+        "blurb": "Use pictures and the words around a word to understand it.",
+        "codes": ["1Rv.01", "1Rv.02", "2Rv.01"],
+        "intro": "When you meet a word you do not know, a picture or the words next to it can help you.",
+        "rules": [
+            R("Look at the picture", "A picture often shows what a tricky word means.", ["A picture of a boy with an umbrella in the rain helps with the word downpour."]),
+            R("Read the whole sentence", "The other words in the sentence give clues.", ["The kitten was tiny. It could fit in my hand. (tiny = very small)"]),
+            R("Try it out", "Put your guess in the sentence. Does it make sense?", []),
+        ],
+        "tip": "Look, read, guess, check.",
+        "questions": [
+            Q("spot", "A picture shows a boy holding an umbrella in heavy rain. The caption says: **Sam shelters from the downpour.** What does downpour mean?", "heavy rain",
+              ["bright sun", "a strong wind"], "The picture shows heavy rain."),
+            Q("spot", "What does **tiny** mean? **The kitten was tiny. It could fit in my hand.**", "very small",
+              ["very loud", "very fast"], "Fitting in a hand is a clue that it is very small."),
+            Q("spot", "How did Dad feel? **Dad was delighted. He smiled and clapped his hands.**", "very happy",
+              ["very sleepy", "cross"], "Smiling and clapping are clues that he was very happy."),
+            Q("spot", "What does **lapped** mean? **The pup was thirsty, so it lapped up the water.**", "drank with its tongue",
+              ["threw", "splashed"], "A thirsty pup is drinking."),
+            Q("use", "Choose the word that fits: The soup was so hot that I had to ___ it before I ate it.", "cool",
+              ["paint", "skip"], "The clue is that the soup was too hot."),
+            Q("use", "A picture shows a girl high on a swing, laughing. Which word could the caption use?", "joyful",
+              ["gloomy", "sleepy"], "Laughing is a clue that she is joyful."),
+            Q("spot", "What is a good first step when you meet a word you do not know?", "Look at the picture and the words around it",
+              ["Skip the whole page", "Guess any word"], "Pictures and nearby words are clues."),
+        ],
     },
-    "upper": {
-        "label": "Upper primary (KS2)",
-        "framework": "Vocabulary and language (6Rv and 6Wv)",
-        "lessons": UPPER_LESSONS,
+    {
+        "id": "k1_rhyme",
+        "emoji": "🎶",
+        "title": "Rhyme, rhythm and repeating sounds",
+        "blurb": "Spot words that rhyme and lines that have a beat.",
+        "codes": ["1Rv.05", "2Rv.04"],
+        "intro": "Poems and songs play with sounds. Rhyming words end with the same sound, and rhythm is the beat of the words.",
+        "rules": [
+            R("Rhyme", "Rhyming words end with the same sound. They may be spelt differently.", ["cat, hat, mat", "snail, whale, tale"]),
+            R("Rhythm", "Clap the beats in a word or line. Every beat is a syllable.", ["ba-na-na has 3 claps"]),
+            R("Repetition", "Repeating a word or line makes a pattern you can join in with.", ["Splash, splash, splash went the rain."]),
+        ],
+        "tip": "Say the words out loud and listen to the ends.",
+        "questions": [
+            Q("spot", "Which word rhymes with **cat**?", "hat", ["dog", "cut"], "Cat and hat end with the same sound."),
+            Q("spot", "Which pair rhymes?", "snail and whale", ["snail and snake", "whale and wheel"], "Snail and whale both end with the sound ale."),
+            Q("spot", "Which word rhymes with **light**?", "kite", ["lit", "lick"], "Light and kite end with the same sound."),
+            Q("spot", "How many claps (syllables) are in **banana**?", "3", ["2", "4"], "Ba-na-na has three parts."),
+            Q("use", "Choose the word that rhymes: The cat sat on the ___.", "mat", ["dog", "bed"], "Cat and mat rhyme."),
+            Q("use", "Which line uses repetition?", "Splash, splash, splash went the rain.",
+              ["The rain fell on the roof.", "It was a rainy day."], "The word splash is repeated."),
+            Q("use", "Finish the rhyme: I see a bee up in the ___.", "tree", ["sky", "cloud"], "Bee and tree rhyme."),
+        ],
+    },
+    {
+        "id": "k1_alphabet",
+        "emoji": "🔤",
+        "title": "Alphabet order",
+        "blurb": "Put words in order by their first letter.",
+        "codes": ["1Rv.04", "2Rv.03"],
+        "intro": "The alphabet has 26 letters in a fixed order. Dictionaries put words in alphabetical order, so you can find any word fast.",
+        "rules": [
+            R("Say the alphabet", "a b c d e f g h i j k l m n o p q r s t u v w x y z", []),
+            R("Use the first letter", "To put words in order, look at the first letter of each word.", ["ant, bat, cat"]),
+            R("Dictionaries", "A dictionary lists words in alphabetical order and tells you what they mean.", []),
+        ],
+        "tip": "Sing the alphabet song in your head if you get stuck.",
+        "questions": [
+            Q("spot", "Which word comes first in alphabetical order?", "ant", ["bat", "cat"], "A comes before b and c."),
+            Q("spot", "Which letter comes after **m**?", "n", ["l", "o"], "The alphabet goes l, m, n."),
+            Q("spot", "Which list is in alphabetical order?", "bee, dog, fox, hen", ["dog, bee, fox, hen", "bee, dog, hen, fox"], "b, d, f, h is the right order."),
+            Q("spot", "Which word would you find last in a dictionary?", "zebra", ["lion", "tiger"], "Z is the last letter."),
+            Q("use", "Put these in order: **pig, cow, hen**", "cow, hen, pig", ["pig, hen, cow", "hen, cow, pig"], "c, h, p is the right order."),
+            Q("use", "Which letter is missing? a b c d ___ f g", "e", ["g", "h"], "E comes after d."),
+            Q("use", "Which word would be on a dictionary page between **cat** and **egg**?", "dog", ["ant", "fox"], "D comes after c and before e."),
+        ],
+    },
+    {
+        "id": "k1_story_words",
+        "emoji": "🏰",
+        "title": "Story words and describing words",
+        "blurb": "Story starters, endings and adjectives for characters and places.",
+        "codes": ["1Wv.01", "1Wv.02", "2Wv.02", "2Wv.04"],
+        "intro": "Stories have special words. Some start and end a tale, and describing words help us picture characters and places.",
+        "rules": [
+            R("Story starters and enders", "Many tales start and end with set phrases.", ["Once upon a time,", "One day,", "Long ago,", "And they all lived happily ever after."]),
+            R("Describing the setting", "Adjectives tell us what a place is like.", ["a dark, spooky forest", "a damp cave"]),
+            R("Describing characters", "Adjectives tell us what a character is like.", ["a kind princess", "a grumpy troll"]),
+            R("Interesting words", "Swap plain words such as nice for words that say more.", ["nice → delightful"]),
+        ],
+        "tip": "Ask: what is it like? Then pick the best describing word.",
+        "questions": [
+            Q("spot", "Which is a way to start a fairy tale?", "Once upon a time,", ["The end.", "In conclusion,"], "Once upon a time is a classic story starter."),
+            Q("spot", "Which word describes the forest? **The dark, spooky forest was silent.**", "spooky", ["the", "was"], "Spooky tells us what the forest is like."),
+            Q("use", "Choose the best describing word: The ___ giant stomped through the village.", "enormous", ["quietly", "happily"], "Enormous is an adjective that describes the giant."),
+            Q("use", "Which word is more interesting than **nice**?", "delightful", ["okay", "fine"], "Delightful says more than nice."),
+            Q("use", "Choose the best ending for a story:", "And they all lived happily ever after.",
+              ["First, mix the flour.", "Dear Sir or Madam,"], "It is a classic way to end a tale."),
+            Q("use", "Choose a describing word for a character: The ___ princess helped everyone.", "kind", ["quickly", "under"], "Kind describes the princess."),
+            Q("spot", "Which sentence describes a setting?", "The cave was damp and dark.", ["Tom ran away.", "She said hello."], "It tells us what the cave is like."),
+        ],
+    },
+    {
+        "id": "k1_time_openers",
+        "emoji": "⏰",
+        "title": "Starting sentences with time words",
+        "blurb": "Begin sentences in different ways, like One day and Later.",
+        "codes": ["2Rv.05", "2Wv.03"],
+        "intro": "Writers do not start every sentence the same way. Time words are an easy way to vary how a sentence begins.",
+        "rules": [
+            R("Time openers", "These tell us when something happens.", ["One morning,", "Later,", "Suddenly,", "That night,", "After lunch,"]),
+            R("A comma", "Put a comma after the opener.", ["One day, a frog hopped by."]),
+        ],
+        "tip": "Look at your last three sentences. Do they all start the same way?",
+        "questions": [
+            Q("spot", "Which word is a time opener? **Suddenly, the door opened.**", "Suddenly", ["door", "opened"], "Suddenly tells us when."),
+            Q("spot", "Which sentence starts with a time opener?", "That morning, we went to the zoo.",
+              ["We went to the zoo.", "The zoo was big."], "That morning tells us when."),
+            Q("use", "Choose a time opener: ___, the sun came out.", "Later that day", ["Under the bed", "Very quietly"], "Later that day tells us when."),
+            Q("use", "Which sentence is punctuated correctly?", "One day, a frog hopped by.",
+              ["One day a frog, hopped by.", "One, day a frog hopped by."], "The comma goes after the opener."),
+            Q("use", "Choose the best opener: We ate lunch. ___ we played football.", "After that,", ["We", "And"],
+              "After that is a time opener, so the sentence starts differently."),
+            Q("spot", "Why do writers change how sentences start?", "To keep the reader interested",
+              ["To make the writing longer", "Because the rules say so"], "Variety keeps writing interesting."),
+        ],
+    },
+    {
+        "id": "k2_overused",
+        "emoji": "♻️",
+        "title": "Synonyms in context and overused words",
+        "blurb": "Find stronger words for nice, good, said, went and very.",
+        "codes": ["4Rv.01", "4Wv.02"],
+        "intro": "Use the clues around an unfamiliar word to suggest a synonym. Then swap tired, overused words for stronger ones in your own writing.",
+        "rules": [
+            R("Use context for a synonym", "Read around the word and think of a word that means the same.", ["The weary traveller sat down to rest. (weary = tired)"]),
+            R("Overused words", "Words like nice, good, big, said, went and got turn up too often.", ["nice → wonderful", "big → enormous", "went → hurried"]),
+            R("Check the fit", "Make sure the new word suits the sentence.", []),
+        ],
+        "tip": "If you have used the same word three times, find a better one.",
+        "questions": [
+            Q("spot", "Which word could replace **gleeful**? **The gleeful children ran onto the playground.**", "joyful", ["tired", "angry"], "Running onto a playground is a clue that they were joyful."),
+            Q("spot", "Which synonym fits **weary**? **The weary traveller sat down to rest.**", "exhausted", ["curious", "cheerful"], "Sitting down to rest is a clue that he was tired."),
+            Q("use", "Replace the overused word: **We had a nice day at the beach.**", "We had a wonderful day at the beach.",
+              ["We had a nice nice day at the beach.", "We had a very nice day at the beach."], "Wonderful is a stronger choice than nice."),
+            Q("use", "Choose a stronger word: She ___ the first prize at the fair.", "won", ["got", "had"], "Won is more precise than got."),
+            Q("use", "Which replaces **very big**?", "enormous", ["quite large", "a bit big"], "Enormous means very big in one strong word."),
+            Q("use", "Which replaces **said** in: **“Go away!” she said angrily.**", "snapped", ["spoke", "told"], "Snapped shows the anger."),
+            Q("spot", "Why is **said** not always the best word?", "A stronger verb can show how someone feels",
+              ["It is spelt wrongly", "It is too long"], "Precise verbs give extra information."),
+        ],
+    },
+    {
+        "id": "k2_word_roots",
+        "emoji": "🌳",
+        "title": "Word families and common roots",
+        "blurb": "Words that share a root share part of their meaning.",
+        "codes": ["4Rv.02", "4Ww.04"],
+        "intro": "Words in a family share a root. If you know one word in the family, you can work out the others.",
+        "rules": [
+            R("Roots", "A root is the main part of a word.", ["medical, medicine", "sign, signal, signature", "act, action, actor, active"]),
+            R("Compare meanings", "Look at what the words have in common.", ["port means carry: transport, export"]),
+            R("Different endings", "Prefixes and suffixes build more words on the same root.", ["help, helpful, helper, helpless"]),
+        ],
+        "tip": "Look for the part of the word you already know.",
+        "questions": [
+            Q("spot", "Which word belongs to the same family as **medical**?", "medicine", ["media", "metal"], "Medical and medicine share the root medic."),
+            Q("spot", "Which word shares a root with **sign**?", "signature", ["singer", "silent"], "Signature is built on sign."),
+            Q("spot", "The root **port** means carry. Which word shows this?", "transport", ["pottery", "poster"], "Transport means to carry across."),
+            Q("use", "Complete the family: act, action, actor, ___", "active", ["acorn", "apple"], "Active shares the root act."),
+            Q("use", "Which word is in the family of **music**?", "musician", ["muscle", "mustard"], "Musician is built on music."),
+            Q("use", "Which word does NOT belong to the family of **help**?", "hello", ["helpless", "helper"], "Hello has nothing to do with help."),
+            Q("spot", "Why are word families useful?", "If you know one word you can work out the meaning of others",
+              ["They make words shorter", "They tell you how to spell every word"], "The shared root gives a clue to the meaning."),
+        ],
+    },
+    {
+        "id": "k2_strong_verbs",
+        "emoji": "💨",
+        "title": "Verbs with impact",
+        "blurb": "Choose verbs like rushed or crept instead of went.",
+        "codes": ["4Rv.05", "4Wv.04"],
+        "intro": "A strong verb tells the reader exactly how something happens. It can replace a plain verb and an adverb together.",
+        "rules": [
+            R("Plain to precise", "Swap a plain verb for one that paints a picture.", ["went → rushed", "walked → crept", "looked → glanced", "ate → gobbled"]),
+            R("Comment on the effect", "Say what the verb shows about the character or the mood.", ["Crept shows the thief is quiet and secretive."]),
+        ],
+        "tip": "Ask: how did they do it? Then find one verb that says it.",
+        "questions": [
+            Q("spot", "Which verb tells you more than **went**?", "rushed", ["was", "did"], "Rushed shows how someone went."),
+            Q("spot", "Why is **crept** better than **walked**? **The thief crept along the wall.**", "It shows he moved quietly and secretly",
+              ["It is shorter", "It shows he was running"], "Crept shows quiet, careful movement."),
+            Q("use", "Choose the strongest verb: The dog ___ across the garden after the ball.", "bolted", ["went", "moved"], "Bolted shows great speed."),
+            Q("use", "Choose the best verb: The tired runner ___ up the hill.", "trudged", ["leapt", "skipped"], "Trudged shows slow, heavy steps."),
+            Q("use", "Which verb means to look quickly?", "glanced", ["stared", "gazed"], "A glance is a quick look."),
+            Q("use", "Choose the best verb: The hungry boy ___ his dinner.", "gobbled", ["nibbled", "tasted"], "Gobbled shows eating very quickly."),
+            Q("spot", "Which verb best shows a very fast movement? **She ___ down the stairs.**", "raced", ["strolled", "drifted"], "Raced shows speed."),
+        ],
+    },
+    {
+        "id": "k2_shades_adj",
+        "emoji": "🌡️",
+        "title": "Shades of meaning in adjectives and adverbs",
+        "blurb": "Tell the difference between tepid, warm, hot and boiling.",
+        "codes": ["4Rv.06", "4Wv.03"],
+        "intro": "Adjectives and adverbs that mean almost the same can still have different strengths. Choose the shade that fits.",
+        "rules": [
+            R("Strength", "Words can be mild or strong.", ["tepid → warm → hot → boiling", "cool → chilly → freezing", "pleased → happy → ecstatic"]),
+            R("Adverbs too", "Adverbs also have shades.", ["softly, quietly, faintly", "rarely, sometimes, frequently, always"]),
+        ],
+        "tip": "Line the words up from weakest to strongest, then choose.",
+        "questions": [
+            Q("spot", "Which list goes from coolest to hottest?", "tepid, warm, hot, boiling", ["boiling, hot, warm, tepid", "hot, tepid, boiling, warm"], "It starts mild and gets stronger."),
+            Q("spot", "Which word is the strongest?", "ecstatic", ["happy", "pleased"], "Ecstatic means extremely happy."),
+            Q("use", "Which adverb shows the softest voice? She spoke ___.", "softly", ["loudly", "boldly"], "Softly means in a gentle, quiet way."),
+            Q("use", "Choose the best word: After the long hike, we were ___.", "exhausted", ["sleepy", "bored"], "Exhausted means extremely tired."),
+            Q("spot", "Which word is gentler than **furious**?", "annoyed", ["enraged", "livid"], "Annoyed is mild."),
+            Q("use", "Cool, chilly, freezing. Which is in the middle in strength?", "chilly", ["cool", "freezing"], "Chilly is stronger than cool but weaker than freezing."),
+            Q("use", "Choose the adverb that says something happens a lot: He ___ forgets his keys.", "frequently", ["rarely", "never"], "Frequently means often."),
+        ],
+    },
+    {
+        "id": "k2_alliteration_similes",
+        "emoji": "🐝",
+        "title": "Alliteration and similes",
+        "blurb": "Repeated sounds and comparisons with as or like.",
+        "codes": ["4Rv.07", "4Rv.08", "4Wv.05"],
+        "intro": "Alliteration repeats a sound at the start of words. A simile compares one thing with another using as or like.",
+        "rules": [
+            R("Alliteration", "Words that start with the same sound.", ["Peter picked purple peppers."]),
+            R("Simile", "A comparison using like or as ... as ...", ["as quiet as a mouse", "ran like the wind"]),
+            R("Effect", "Say what picture or feeling it creates.", ["As bright as the sun makes us picture something very bright."]),
+        ],
+        "tip": "A simile always has as or like in it.",
+        "questions": [
+            Q("spot", "Which phrase uses alliteration?", "Peter picked purple peppers", ["The old cat sat down", "A green frog jumped"], "The p sound is repeated."),
+            Q("spot", "Which is a simile?", "as quiet as a mouse", ["the quiet mouse", "a mouse in the house"], "It compares using as ... as ..."),
+            Q("use", "Finish the simile: as busy as a ___", "bee", ["rock", "cloud"], "Bees are always busy."),
+            Q("spot", "What effect does the simile **as bright as the sun** have?", "It helps us picture something very bright",
+              ["It tells us the time", "It makes the sentence a question"], "The comparison creates a clear picture."),
+            Q("use", "Complete with alliteration: The bold brown bear ___ by the bridge.", "bounced", ["jumped", "walked"], "Bounced starts with b like bold, brown, bear and bridge."),
+            Q("use", "Which simile is written correctly?", "as strong as an ox", ["as strong like an ox", "strong as ox"], "A simile uses as ... as ... or like, not both."),
+            Q("spot", "Why might a writer use alliteration in a title?", "The repeated sound is catchy and easy to remember",
+              ["It makes the words shorter", "It shows a question"], "Repeated sounds are memorable."),
+        ],
+    },
+    {
+        "id": "k2_mood",
+        "emoji": "🎭",
+        "title": "Words that create feeling and mood",
+        "blurb": "Choose words that make the reader feel something.",
+        "codes": ["5Rv.05", "5Wv.03"],
+        "intro": "Writers choose words on purpose to create a mood. The same scene can feel cheerful, gloomy or tense depending on the words.",
+        "rules": [
+            R("Cheerful", "sparkling, radiant, bright, skipped", []),
+            R("Gloomy", "grey, empty, dreary, murky, weary", []),
+            R("Tense or scary", "howling, shadows, shivering, unbearable, shrieked", []),
+            R("Match the mood", "Pick words that all push the reader the same way.", ["Grey clouds pressed down on the empty street."]),
+        ],
+        "tip": "First decide the mood you want. Then choose every word to fit it.",
+        "questions": [
+            Q("spot", "Which sentence creates a gloomy mood?", "Grey clouds pressed down on the empty street.",
+              ["Sunshine splashed across the busy street.", "The street had shops on it."], "Grey, pressed down and empty are gloomy words."),
+            Q("spot", "Which word creates a cheerful mood?", "sparkling", ["murky", "dreary"], "Sparkling is bright and happy."),
+            Q("use", "Choose the word to build tension: The silence was ___ as the door slowly opened.", "unbearable", ["pleasant", "amusing"], "Unbearable makes the reader tense."),
+            Q("use", "Which word shows joy? She skipped home with a ___ smile.", "radiant", ["grim", "weary"], "Radiant means glowing with happiness."),
+            Q("spot", "How does the word **shrieked** make the reader feel?", "Alarmed or frightened", ["Calm", "Sleepy"], "A shriek is a sharp, scary sound."),
+            Q("use", "Choose the word to show excitement: The crowd ___ as the team ran out.", "roared", ["sighed", "mumbled"], "Roared is loud and excited."),
+            Q("spot", "What mood do the words **howling, shadows** and **shivering** create?", "Fear", ["Joy", "Boredom"], "They are all spooky words."),
+        ],
+    },
+]
+
+# Extra framework codes for older lessons, so every stage the lesson helps with shows on its card.
+EXTRA_CODES = {
+    "uv_idioms": ["5Rv.02"],
+    "uv_imagery": ["5Rv.06", "5Rv.07"],
+    "uv_affixes": ["5Rv.01"],
+    "uv_writer_choice": ["5Rv.05"],
+    "uv_shades": ["5Wv.02"],
+    "uv_topic_words": ["5Wv.01"],
+}
+
+_LESSONS = {l["id"]: l for l in (LOWER_LESSONS + UPPER_LESSONS + _NEW)}
+for _id, _codes in EXTRA_CODES.items():
+    _LESSONS[_id]["codes"] = list(_LESSONS[_id]["codes"]) + [c for c in _codes if c not in _LESSONS[_id]["codes"]]
+
+
+def stage_span(lesson):
+    """(first stage, last stage) read from the framework codes, e.g. ["1Rv.04", "2Rv.03"] -> (1, 2)."""
+    nums = [int(str(c)[0]) for c in lesson.get("codes", []) if str(c)[:1].isdigit()]
+    return (min(nums), max(nums)) if nums else (1, 6)
+
+
+def S(sid, title, blurb, lessons):
+    return {"id": sid, "title": title, "blurb": blurb, "lessons": lessons}
+
+
+# =====================================================================
+# TOPICS: Topic -> subtopics -> lessons. Based on the vocabulary and language strands
+# (Rv and Wv) of the Cambridge Primary English 0058 framework, Stages 1 to 6.
+# Every lesson must appear exactly once. check_lessons() tells you if one is missing.
+# =====================================================================
+TOPICS = [
+    {"id": "understanding", "emoji": "🔎", "title": "Understanding words",
+     "blurb": "Work out what words mean, find them in dictionaries and see how they are built.",
+     "subtopics": [
+         S("meaning", "Working out meanings", "Use pictures, context and clues, including old-fashioned phrases.",
+           ["k1_picture_clues", "lv_context", "uv_context"]),
+         S("alphabet", "Alphabet and dictionaries", "Alphabet order, guide words, dictionaries and thesauruses.",
+           ["k1_alphabet", "lv_dictionary"]),
+         S("families", "Word families and origins", "Roots, prefixes, suffixes and words from other languages.",
+           ["k2_word_roots", "uv_affixes", "uv_origins"]),
+     ]},
+    {"id": "choosing", "emoji": "🎯", "title": "Choosing the best words",
+     "blurb": "Collect powerful words and pick the one that fits.",
+     "subtopics": [
+         S("synonyms", "Synonyms and overused words", "Swap plain words for better ones and build a word bank.",
+           ["lv_synonyms", "k2_overused", "uv_word_bank"]),
+         S("verbs", "Powerful verbs", "Verbs that show exactly how something happens.",
+           ["k2_strong_verbs"]),
+         S("describing", "Describing words", "Adjectives, noun phrases and shades of meaning.",
+           ["k1_story_words", "lv_impact", "k2_shades_adj", "uv_shades"]),
+         S("topic", "Topic vocabulary", "The special words for each subject.",
+           ["lv_topic_words", "uv_topic_words"]),
+     ]},
+    {"id": "figurative", "emoji": "🎶", "title": "Sound and figurative language",
+     "blurb": "Rhyme, sound words, similes, metaphors, idioms and imagery.",
+     "subtopics": [
+         S("sound", "Rhyme and sound words", "Rhyme, rhythm and onomatopoeia.",
+           ["k1_rhyme", "lv_sound"]),
+         S("similes", "Similes and alliteration", "Comparisons with as or like, and repeated sounds.",
+           ["k2_alliteration_similes"]),
+         S("imagery", "Imagery and imagination", "Metaphor, personification and vivid detail.",
+           ["uv_imagery", "uv_detail"]),
+         S("idioms", "Idioms", "Sayings that do not mean what they say.",
+           ["uv_idioms"]),
+     ]},
+    {"id": "choices", "emoji": "✍️", "title": "A writer's choices",
+     "blurb": "How word choices, verbs and sentence openings change the way a text reads.",
+     "subtopics": [
+         S("mood", "Mood and feeling", "Words that make the reader feel something.",
+           ["k2_mood", "uv_writer_choice"]),
+         S("dialogue", "Verbs for dialogue", "Go beyond said.",
+           ["lv_dialogue"]),
+         S("openers", "Sentence openings", "Time, place and manner openers.",
+           ["k1_time_openers", "lv_openers"]),
+     ]},
+]
+
+
+def _build(topics):
+    built = []
+    for t in topics:
+        subs = []
+        for s in t["subtopics"]:
+            lessons = sorted((_LESSONS[i] for i in s["lessons"]), key=stage_span)   # easiest stage first
+            subs.append({**s, "lessons": lessons})
+        built.append({**t, "subtopics": subs, "lessons": [l for s in subs for l in s["lessons"]]})
+    return built
+
+
+_TOPIC_LIST = _build(TOPICS)
+
+# One level for everyone. The key "all" tells the screens there is no upper / lower split.
+LEVELS = {
+    "all": {
+        "label": "Language Arts",
+        "stages": "Stages 1 to 6",
+        "framework": "Vocabulary and language, Stages 1 to 6 (1Rv to 6Rv, 1Wv to 6Wv)",
+        "topics": _TOPIC_LIST,
+        "lessons": [l for t in _TOPIC_LIST for l in t["lessons"]],
     },
 }
+
+
+def check_lessons():
+    """Return a list of problems found in the lesson data (empty list = all good)."""
+    problems, seen_ids = [], set()
+    placed = [i for t in TOPICS for s in t["subtopics"] for i in s["lessons"]]
+    for lesson_id in _LESSONS:
+        if lesson_id not in placed:
+            problems.append(f"{lesson_id}: not in any subtopic")
+    for lesson_id in placed:
+        if lesson_id not in _LESSONS:
+            problems.append(f"{lesson_id}: listed in TOPICS but no such lesson")
+        elif placed.count(lesson_id) > 1:
+            problems.append(f"{lesson_id}: appears twice")
+    for lesson in _LESSONS.values():
+        lid = lesson["id"]
+        if lid in seen_ids:
+            problems.append(f"{lid}: duplicate id")
+        seen_ids.add(lid)
+        for key in ("id", "emoji", "title", "blurb", "codes", "intro", "rules", "tip", "questions"):
+            if not lesson.get(key):
+                problems.append(f"{lid}: missing {key}")
+        for n, q in enumerate(lesson["questions"], 1):
+            opts = q["options"]
+            if q["kind"] not in ("spot", "use"):
+                problems.append(f"{lid} q{n}: kind must be spot or use")
+            if len(opts) < 2 or len(set(opts)) != len(opts):
+                problems.append(f"{lid} q{n}: options must be 2 or more and all different")
+            if not q["why"].strip():
+                problems.append(f"{lid} q{n}: missing explanation")
+    return problems

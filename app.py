@@ -1528,6 +1528,7 @@ def render_language_arts():
         "stage": lambda: st.session_state.get("age_band", ""),
         "question_source": bank_questions,
         "record_answers": bank_record,
+        "back_label": "📚 Back to topic",
         "missing": "The language lessons file is missing. Put language_lessons.py in the same folder as app.py, then restart the app.",
     })
 
