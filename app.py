@@ -76,7 +76,6 @@ def ilog(msg):
 from reading_section import render_reading_section, READING_UNIVERSE_CSS
 from dictation import dictation_button, join_text
 from games_arena import render_games_arena
-from sentence_linking_arena import render_sentence_linking_arena
 from writing_madlib import render_madlib
 from lesson_catalog import catalog_for
 from parent_reports import handle_report_links, render_parent_reports
@@ -84,7 +83,7 @@ from next_steps import build_next_steps, render_next_steps
 from spelling_arena import SPELLING_UNIVERSE_CSS, render_spelling_arena
 from landing_page import (
     HOME_UNIVERSE_CSS, NAV_ARENA, NAV_DOJO, NAV_GAMES, NAV_GRAMMAR, NAV_HOME, NAV_LANGUAGE, NAV_OPTIONS,
-    NAV_GYM, NAV_PROGRESS, NAV_READING, NAV_SPELLING, NAV_VAULT, apply_pending_nav, render_home,
+    NAV_PROGRESS, NAV_READING, NAV_SPELLING, NAV_VAULT, apply_pending_nav, render_home,
 )
 from session_store import (
     autosave_state, drop_invalid_choice, end_session, ensure_session, restore_state, resume_session, save_button, saved_note,
@@ -669,32 +668,6 @@ UNIVERSE_CSS = {
 UNIVERSE_CSS["Reading"] = READING_UNIVERSE_CSS
 UNIVERSE_CSS["Home"] = HOME_UNIVERSE_CSS
 UNIVERSE_CSS["Spelling"] = SPELLING_UNIVERSE_CSS
-UNIVERSE_CSS["Gym"] = """
-:root { --accent:#4d7c0f; --accent-light:#65a30d; --accent-dark:#365314; --accent-soft:#f0f9dc; --hero-a:#3f6212; --hero-b:#7cb518; }
-.stApp { background: linear-gradient(180deg, #0f1c08 0%, #26420f 36%, #5f8f1a 70%, #c9e86a 100%) !important; }
-.stApp::before {
-  background:
-    radial-gradient(circle 7px at 12% 6%, #fffbe0 0 45%, rgba(255,251,224,.35) 46% 100%),
-    radial-gradient(circle 7px at 38% 6%, #fffbe0 0 45%, rgba(255,251,224,.35) 46% 100%),
-    radial-gradient(circle 7px at 64% 6%, #fffbe0 0 45%, rgba(255,251,224,.35) 46% 100%),
-    radial-gradient(circle 7px at 90% 6%, #fffbe0 0 45%, rgba(255,251,224,.35) 46% 100%),
-    repeating-conic-gradient(from 165deg at 12% -2%, rgba(255,251,224,.16) 0deg 3deg, transparent 3deg 30deg),
-    repeating-conic-gradient(from 165deg at 38% -2%, rgba(255,251,224,.16) 0deg 3deg, transparent 3deg 30deg),
-    repeating-conic-gradient(from 165deg at 64% -2%, rgba(255,251,224,.16) 0deg 3deg, transparent 3deg 30deg),
-    repeating-conic-gradient(from 165deg at 90% -2%, rgba(255,251,224,.16) 0deg 3deg, transparent 3deg 30deg);
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 45%, transparent 85%);
-  mask-image: linear-gradient(180deg, #000 0%, #000 45%, transparent 85%);
-}
-.stApp::after {
-  height: 24vh;
-  background:
-    radial-gradient(circle at 50% 0, transparent 0 46px, rgba(255,255,255,.65) 47px 50px, transparent 51px),
-    linear-gradient(rgba(255,255,255,.7), rgba(255,255,255,.7)) 0 0 / 100% 4px no-repeat,
-    repeating-linear-gradient(90deg, rgba(0,0,0,.10) 0 2px, transparent 2px 84px),
-    linear-gradient(180deg, #d99a4a 0%, #a8631f 55%, #7a4512 100%);
-}
-"""
-
 UNIVERSE_CSS["Game"] = """
 :root { --accent:#6d28d9; --accent-light:#8b5cf6; --accent-dark:#4c1d95; --accent-soft:#f1eaff; --hero-a:#4c1d95; --hero-b:#ec4899; }
 .stApp { background: linear-gradient(180deg, #120d3a 0%, #2b1a73 45%, #5b2a9c 80%, #8b3fb0 100%) !important; }
@@ -2200,7 +2173,7 @@ elif nav == "📚 Vocabulary Vault":
 # ==================================================================
 elif nav == "✏️ Grammar & Punctuation":
     render_inky_bubble(
-        "Pick your level, choose a topic, then learn the rules and practise to earn XP!"
+        "Choose a topic, pick a lesson, then learn the rules and practise to earn XP!"
     )
     render_grammar()
 
@@ -2216,18 +2189,6 @@ elif nav == "🎭 Language Arts":
 # ==================================================================
 # VIEW 5: PROGRESS & BADGES
 # ==================================================================
-elif nav == NAV_GYM:
-    render_inky_bubble(
-        "Welcome to the Gym! Pick a mini-lesson and do a few quick reps to turn choppy sentences "
-        "into smooth, well-linked paragraphs."
-    )
-    render_sentence_linking_arena(
-        supabase_client=get_db(),
-        award_xp_callback=lambda xp, reason: award_xp(xp),
-        age_band=age_band,
-        log_activity=safe_log_activity,
-    )
-
 elif nav == NAV_GAMES:
     render_games_arena(
         get_db(), profile["student_id"], age_band,

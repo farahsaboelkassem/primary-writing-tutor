@@ -18,6 +18,27 @@ import streamlit as st
 LEVEL_ICONS = {"lower": "🌱", "upper": "🌳"}
 
 
+def stage_span(lesson):
+    """(first stage, last stage) from the framework codes, e.g. ["1Rg.01", "2Wg.05"] -> (1, 2)."""
+    nums = [int(str(code)[0]) for code in lesson.get("codes", []) if str(code)[:1].isdigit()]
+    return (min(nums), max(nums)) if nums else (1, 6)
+
+
+def stage_label(lesson):
+    lo, hi = stage_span(lesson)
+    return f"Stage {lo}" if lo == hi else f"Stages {lo}\u2013{hi}"
+
+
+def fits_stage(lesson, band):
+    """Does the lesson suit this student? band is 'lower' (Stages 1-3), 'upper' (Stages 4-6) or None."""
+    lo, hi = stage_span(lesson)
+    if band == "lower":
+        return lo <= 3
+    if band == "upper":
+        return hi >= 4
+    return True
+
+
 def md(text):
     """Lesson text as markdown. Keeps **bold** and protects ___ gaps."""
     return str(text).replace("___", "\\_\\_\\_")
@@ -294,32 +315,15 @@ def results(c, level_key, lesson, pool, run):
             if score / max(total, 1) > cur["best"] / max(cur["total"], 1):
                 cur["best"], cur["total"] = score, total
         done = st.session_state.setdefault(c["done_key"], [])
-        first_time = lesson["id"] not in done   # XP only the first time through each lesson
-        if lesson["id"] not in done:
+        if lesson["id"] not in done:  # XP only the first time through each lesson
             done.append(lesson["id"])
-        if first_time and c.get("already_done"):  # the account remembers lessons finished on an earlier visit
-            try:
-                first_time = not c["already_done"](lesson)
-            except Exception as exc:
-                print(f"[inky] could not check earlier lessons: {exc}")
-        gained = (10 + score * 2) if first_time else 0
-        if c.get("log"):  # every attempt is logged, so Home to-dos tick off even when it is a repeat
-            c["log"]("quiz", c["section"], str(lesson.get("title") or lesson["id"]),
-                     score_or_grade=f"{score}/{total}", genre_or_skill=str(level_key), xp_earned=gained)
-        badge_name, badge_after = c.get("badge", (None, 0))
-        badge = None
-        if badge_name:
-            count = len(done)
-            if c.get("completed_count"):
-                try:
-                    count = max(count, int(c["completed_count"]()))
-                except Exception as exc:
-                    print(f"[inky] could not count finished lessons: {exc}")
-            badge = badge_name if count >= badge_after else None
-        if gained or badge:
-            c["award_xp"](gained, badge)
-        run["xp_message"] = (f"+{gained} XP for finishing this lesson for the first time!" if gained else
-                             "No new XP this time (XP is for the first time you finish a lesson), but your practice still counts!")
+            gained = 10 + score * 2
+            badge_name, badge_after = c.get("badge", (None, 0))
+            c["award_xp"](gained, badge_name if badge_name and len(done) >= badge_after else None)
+            if c.get("log"):
+                c["log"]("quiz", c["section"], str(lesson.get("title") or lesson["id"]),
+                         score_or_grade=f"{score}/{total}", genre_or_skill=str(level_key), xp_earned=gained)
+            run["xp_message"] = f"+{gained} XP for finishing this lesson for the first time!"
         if c.get("record_answers"):  # remember which questions were seen, so the next run is fresh
             try:
                 c["record_answers"](lesson, run["answers"])
@@ -377,7 +381,7 @@ def lesson_page(c, level_key, lesson, pool, topic=None):
         _go(c, lesson=None, run=None)
         st.rerun()
     st.markdown(f"## {lesson['emoji']} {lesson['title']}")
-    st.caption("Framework: " + " · ".join(lesson["codes"]))
+    st.caption(f"{stage_label(lesson)} · Framework: " + " · ".join(lesson["codes"]))
 
     run = st.session_state.get(_k(c, "run"))
     if run and (run["lesson_id"] != lesson["id"] or run["level"] != level_key):
@@ -399,6 +403,105 @@ def lesson_page(c, level_key, lesson, pool, topic=None):
 
 
 # ------------------------------------------------------------------
+# Topic hub: topics -> subtopics -> lessons (no level split). Used by Grammar & Punctuation.
+# ------------------------------------------------------------------
+def _my_band(c):
+    stage = str(c["stage"]() if callable(c.get("stage")) else "").lower()
+    return "lower" if stage.startswith("lower") else "upper" if stage.startswith("upper") else None
+
+
+def _lesson_card(c, level_key, lesson, mine):
+    p = c["prefix"]
+    best = st.session_state.setdefault(_k(c, "best"), {})
+    with st.container(border=True):
+        st.markdown(f"### {lesson['emoji']} {lesson['title']}")
+        tag = stage_label(lesson) + ("  ·  ⭐ Suits your stage" if mine and fits_stage(lesson, mine) else "")
+        st.caption(tag)
+        st.caption(lesson["blurb"])
+        prog = best.get(level_key_for(c, level_key, lesson["id"]))
+        if prog and prog.get("tries"):
+            medal = " 🏅" if prog["best"] >= prog["total"] else ""
+            st.markdown(f"⭐ Best score: **{prog['best']} / {prog['total']}**{medal}")
+        else:
+            st.caption("Not started yet")
+        if st.button("Open lesson", key=f"{p}_open_{lesson['id']}", use_container_width=True, type="primary"):
+            _go(c, lesson=lesson["id"], run=None)
+            st.rerun()
+
+
+def _topic_home(c, level_key, level, mine, only_mine):
+    p = c["prefix"]
+    lessons = [l for l in level["lessons"] if not only_mine or fits_stage(l, mine)]
+    done = _practised(c, level_key, lessons)
+    st.progress(done / max(len(lessons), 1), text=f"{done} of {len(lessons)} lessons practised")
+    st.markdown("#### Choose a topic")
+    cols = st.columns(2)
+    for i, topic in enumerate(level["topics"]):
+        topic_lessons = [l for l in topic["lessons"] if not only_mine or fits_stage(l, mine)]
+        if not topic_lessons:
+            continue
+        with cols[i % 2]:
+            with st.container(border=True):
+                st.markdown(f"### {topic['emoji']} {topic['title']}")
+                st.caption(topic["blurb"])
+                subs = ", ".join(s["title"] for s in topic["subtopics"])
+                st.caption(f"Inside: {subs}")
+                d = _practised(c, level_key, topic_lessons)
+                st.progress(d / max(len(topic_lessons), 1), text=f"{d} of {len(topic_lessons)} lessons practised")
+                if st.button("Open topic", key=f"{p}_topic_{topic['id']}", use_container_width=True, type="primary"):
+                    _go(c, topic=topic["id"], lesson=None, run=None)
+                    st.rerun()
+
+
+def _topic_page(c, level_key, topic, mine, only_mine):
+    p = c["prefix"]
+    if st.button("← All topics", key=f"{p}_back_topics"):
+        _go(c, topic=None, lesson=None, run=None)
+        st.rerun()
+    st.markdown(f"## {topic['emoji']} {topic['title']}")
+    st.caption(topic["blurb"])
+    topic_lessons = [l for l in topic["lessons"] if not only_mine or fits_stage(l, mine)]
+    done = _practised(c, level_key, topic_lessons)
+    st.progress(done / max(len(topic_lessons), 1), text=f"{done} of {len(topic_lessons)} lessons practised")
+    shown = 0
+    for sub in topic["subtopics"]:
+        lessons = [l for l in sub["lessons"] if not only_mine or fits_stage(l, mine)]
+        if not lessons:
+            continue
+        shown += 1
+        st.markdown(f"#### {sub['title']}")
+        st.caption(sub["blurb"])
+        cols = st.columns(2)
+        for i, lesson in enumerate(lessons):
+            with cols[i % 2]:
+                _lesson_card(c, level_key, lesson, mine)
+    if not shown:
+        st.info("No lessons here match your stage. Untick the box above to see them all.")
+
+
+def render_topic_hub(c, level_key, level):
+    by_id = {l["id"]: l for l in level["lessons"]}
+    topics = level["topics"]
+    lesson_id = st.session_state.get(_k(c, "lesson"))
+    if lesson_id in by_id:
+        topic = next((t for t in topics if any(l["id"] == lesson_id for l in t["lessons"])), None)
+        pool = topic["lessons"] if topic else level["lessons"]
+        lesson_page(c, level_key, by_id[lesson_id], pool, topic)
+        return
+    _go(c, lesson=None, run=None)
+    mine = _my_band(c)
+    only_mine = False
+    if mine:
+        only_mine = st.checkbox("Only show lessons for my school stage", key=_k(c, "only_mine"),
+                                help="Lessons marked ⭐ suit your stage. You can still try any lesson.")
+    topic = next((t for t in topics if t["id"] == st.session_state.get(_k(c, "topic"))), None)
+    if topic is None:
+        _topic_home(c, level_key, level, mine, only_mine)
+    else:
+        _topic_page(c, level_key, topic, mine, only_mine)
+
+
+# ------------------------------------------------------------------
 # Entry point
 # ------------------------------------------------------------------
 def render_hub(c):
@@ -415,14 +518,17 @@ def render_hub(c):
       stage      function returning the student's school stage text (optional)
       question_source  function(lesson) -> list of questions for a fresh run, or None (optional)
       record_answers   function(lesson, answers) that remembers what was seen (optional)
-      already_done     function(lesson) -> True if the student finished this lesson on an earlier visit (optional)
-      completed_count  function() -> how many different lessons the student has finished, for the badge (optional)
       missing    message to show if the lessons file could not be loaded
     """
     levels = c.get("levels")
     if not levels:
         st.error(c.get("missing", "The lessons file is missing. Put it in the same folder as app.py, then restart the app."))
         return
+    if len(levels) == 1:  # one level for everyone, grouped into topics and subtopics
+        only_key, only_level = next(iter(levels.items()))
+        if only_level.get("topics") and all(t.get("subtopics") for t in only_level["topics"]):
+            render_topic_hub(c, only_key, only_level)
+            return
     level_key = level_picker(c)
     level = levels[level_key]
     topics = level.get("topics")

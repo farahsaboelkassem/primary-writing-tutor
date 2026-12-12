@@ -179,7 +179,12 @@ def _lesson_pool(module_name, band, db, only_titles=None):
 
     try:
         module = __import__(module_name)
-        lessons = module.LEVELS[band]["lessons"]
+        levels = module.LEVELS
+        if band in levels:
+            lessons = levels[band]["lessons"]
+        else:  # one list for everyone (grammar): keep the lessons that suit this stage
+            import lesson_hub
+            lessons = [l for l in levels["all"]["lessons"] if lesson_hub.fits_stage(l, band)]
     except Exception:
         return []
     if only_titles:
@@ -272,10 +277,10 @@ def _xp_today(db, student_id):
     try:
         start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
         rows = (
-            db.table("student_activity_log").select("xp_earned").eq("student_id", student_id)
-            .eq("activity_type", "game").gte("created_at", start).execute().data or []
+            db.table("student_activity_log").select("xp_earned,created_at").eq("student_id", student_id)
+            .eq("activity_type", "game").execute().data or []
         )
-        return sum(int(r.get("xp_earned") or 0) for r in rows)
+        return sum(int(r.get("xp_earned") or 0) for r in rows if str(r.get("created_at", "")) >= start)
     except Exception as exc:
         print(f"[inky] ink-quest: could not check today's game XP: {exc}")
         return 0

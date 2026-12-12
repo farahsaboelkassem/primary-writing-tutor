@@ -2,9 +2,13 @@
 
 HOW IT IS ORGANISED
 -------------------
-* Two levels: lower primary (KS1, framework Stages 1-3) and upper primary (KS2, Stages 4-6).
-* Each level has TOPICS (Nouns, Verbs, Punctuation ...). Each topic has several lessons.
-* To add a lesson: write it in the lists below, then add its id to a topic in TOPICS at the bottom.
+* ONE list of lessons for everyone (no upper / lower primary split). Lessons are grouped into
+  TOPICS (Nouns, Verbs, Punctuation ...) and each topic into SUBTOPICS (Singular and plural,
+  Tenses, Commas ...). See TOPICS at the bottom of this file.
+* Every lesson lists the Cambridge Primary English 0058 framework codes it covers ("codes").
+  The stage is read from those codes (3Rg.05 = Stage 3), so a lesson that starts at Stage 1
+  and ends at Stage 2 shows as "Stages 1-2" and lessons inside a subtopic run easiest first.
+* To add a lesson: write it in a list below, then add its id to a subtopic in TOPICS.
 
 HOW TO EDIT A LESSON
 --------------------
@@ -1697,77 +1701,245 @@ _UPPER_NEW_2 = [
 ]
 
 
-# =====================================================================
-# TOPICS: how the lessons are grouped on screen
-# Each topic lists lesson ids in the order children should meet them.
-# =====================================================================
-_LESSONS = {l["id"]: l for l in (_LOWER_BASE + _LOWER_NEW + _UPPER_BASE + _UPPER_NEW + _UPPER_NEW_2)}
 
-LOWER_TOPICS = [
-    {"id": "sentences", "emoji": "💬", "title": "Sentences",
-     "blurb": "What a sentence is, the four kinds, and joining sentences together.",
-     "lessons": ["k1_sentence", "l_sentence_types", "l_connectives"]},
-    {"id": "nouns", "emoji": "🏷️", "title": "Nouns",
-     "blurb": "What a noun is, singular and plural, proper nouns and noun phrases.",
-     "lessons": ["k1_noun", "k1_plural", "k1_proper", "k1_noun_phrase"]},
-    {"id": "verbs", "emoji": "🏃", "title": "Verbs",
-     "blurb": "Doing words, verb endings, past and present, and irregular past tense.",
-     "lessons": ["k1_verb", "k1_ing_ed", "l_past_present", "l_irregular_past"]},
-    {"id": "word_classes", "emoji": "🔤", "title": "Pronouns, articles and word classes",
-     "blurb": "a, an and the, pronouns, prepositions and spotting word classes.",
-     "lessons": ["k1_articles", "k1_pronouns", "l_word_classes", "l_prepositions"]},
-    {"id": "punctuation", "emoji": "✏️", "title": "Punctuation",
-     "blurb": "End marks, commas in lists, apostrophes and speech marks.",
-     "lessons": ["l_end_marks", "k1_commas", "l_apostrophes", "l_speech"]},
+# =====================================================================
+# NEW LESSONS THAT FILL GAPS IN THE FRAMEWORK
+# =====================================================================
+_NEW_3 = [
+    {
+        "id": "k1_and_but_or",
+        "emoji": "➕",
+        "title": "Joining with and, but and or",
+        "blurb": "Three small words that join words and sentences.",
+        "codes": ["1Rg.04", "1Wg.05", "2Rg.03", "2Wg.05"],
+        "intro": "The small words and, but and or can join words, or join two whole sentences into one.",
+        "rules": [
+            R("and adds", "**And** adds one idea to another.", ["I like apples **and** pears.", "The sun was hot **and** the sea was blue."]),
+            R("but shows a difference", "**But** joins two ideas that do not match.", ["I like tea, **but** I do not like coffee."]),
+            R("or gives a choice", "**Or** shows that there is more than one choice.", ["Would you like juice **or** milk?"]),
+            R("A comma helps", "When you join two whole sentences with **but** or **or**, put a comma before the joining word.",
+              ["I wanted a cat, but I got a dog."]),
+        ],
+        "tip": "Ask: am I adding (and), showing a difference (but) or giving a choice (or)?",
+        "questions": [
+            Q("spot", "Which word adds another idea? **I like apples and I like pears.**", "and", ["like", "apples"],
+              "And joins the two ideas together."),
+            Q("use", "Choose the best word: I like tea, ___ I do not like coffee.", "but", ["or", "so"],
+              "But shows a difference between liking tea and not liking coffee."),
+            Q("use", "Choose the best word: Would you like juice ___ milk?", "or", ["but", "and"],
+              "Or gives the child a choice."),
+            Q("use", "Choose the best word: Tom ran fast ___ jumped high.", "and", ["or", "but"],
+              "And adds a second thing that Tom did."),
+            Q("spot", "Which sentence uses a comma correctly?", "I wanted a cat, but I got a dog.",
+              ["I wanted a cat but, I got a dog.", "I wanted, a cat but I got a dog."],
+              "The comma goes before but, where the two sentences join."),
+            Q("use", "Join with and: **The sun was hot. The sea was blue.**", "The sun was hot and the sea was blue.",
+              ["The sun was hot but the sea was blue.", "The sun was hot or the sea was blue."],
+              "Both ideas are true, so and is the best joining word."),
+        ],
+    },
+    {
+        "id": "k2_quantifiers",
+        "emoji": "🔢",
+        "title": "Quantifiers: some, most, both, either and neither",
+        "blurb": "Words that tell us how many or how much.",
+        "codes": ["2Rg.05", "2Wg.08", "4Rg.06", "4Wg.09"],
+        "intro": "A quantifier tells us how many or how much of something there is.",
+        "rules": [
+            R("Some, most, all and none", "These show a part, or the whole, of a group.", ["**Some** of the children walked.", "**Most** of us like pizza.", "**All** of the cakes were eaten."]),
+            R("Both, either and neither", "Use these for exactly **two** things. **Both** means the two together. **Either** means one or the other. **Neither** means not one of the two.",
+              ["**Both** cats are black.", "You can use **either** door.", "**Neither** pen worked."]),
+            R("Many, much, a few and a little", "Use **many** and **a few** with things you can count. Use **much** and **a little** with things you cannot count.",
+              ["many books, a few stickers", "much water, a little milk"]),
+        ],
+        "tip": "Both, either and neither only work when you are talking about two things.",
+        "questions": [
+            Q("spot", "Which word is a quantifier? **Most of the children walked to school.**", "Most", ["children", "walked"],
+              "Most tells us how many of the children walked."),
+            Q("use", "Choose the best word: There are two doors. You can use ___ door.", "either", ["neither", "many"],
+              "Either means one or the other of the two doors."),
+            Q("use", "Choose the best word: Mia has two cats. ___ cats are black.", "Both", ["Either", "Neither"],
+              "Both means the two cats together."),
+            Q("use", "Choose the best word: I tried two pens but ___ pen worked.", "neither", ["either", "both"],
+              "Neither means not one of the two pens."),
+            Q("spot", "Which sentence uses a quantifier for something you cannot count?", "We drank a little water.",
+              ["We drank a few water.", "We drank many water."],
+              "Water cannot be counted, so we use a little."),
+            Q("use", "Choose the best word: I have a ___ stickers, so I can share them.", "few", ["little", "much"],
+              "Stickers can be counted, so we say a few."),
+            Q("use", "Nine out of ten children like pizza. ___ of the children like pizza.", "Most", ["None", "Few"],
+              "Nine out of ten is nearly all of them, so most is right."),
+        ],
+    },
+    {
+        "id": "k2_proofreading",
+        "emoji": "🧐",
+        "title": "Proofreading your own writing",
+        "blurb": "Check capitals, punctuation, spelling, tense and agreement.",
+        "codes": ["2Wp.06", "3Wp.05", "5Wp.05"],
+        "intro": "Proofreading means reading your writing carefully to find and fix mistakes before you share it.",
+        "rules": [
+            R("Read it aloud", "Read slowly, one sentence at a time. Your ears often notice what your eyes miss.", []),
+            R("Use a checklist", "Check one thing at a time: capital letters, end marks, spelling, verb tense and whether the verb matches its subject.", []),
+            R("Fix it", "Correct each mistake, then read the sentence again to be sure it now sounds right.",
+              ["Before: we was late for school", "After: We were late for school."]),
+        ],
+        "tip": "Look for one kind of mistake at a time. You will spot far more of them.",
+        "questions": [
+            Q("spot", "What is wrong with this sentence? **we went to the park on saturday.**", "we and saturday need capital letters",
+              ["park needs a capital letter", "went is spelt wrongly"],
+              "A sentence starts with a capital letter and days of the week are proper nouns."),
+            Q("spot", "Which word is spelt wrongly? **The enormus dog barked loudly.**", "enormus", ["dog", "loudly"],
+              "The correct spelling is enormous."),
+            Q("use", "Which sentence has no mistakes?", "She doesn't like spiders.",
+              ["She dont like spiders.", "she doesn't like spiders."],
+              "It has a capital letter, the right verb form, an apostrophe and a full stop."),
+            Q("use", "Correct the tense: **Yesterday we walk to school.**", "Yesterday we walked to school.",
+              ["Yesterday we walks to school.", "Yesterday we will walk to school."],
+              "Yesterday is in the past, so the verb must be walked."),
+            Q("use", "Correct the verb: **The children is playing outside.**", "The children are playing outside.",
+              ["The children am playing outside.", "The children be playing outside."],
+              "Children is plural, so we use are."),
+            Q("use", "Choose the best correction: **Where is my bag.**", "Where is my bag?",
+              ["Where is my bag,", "where is my bag?"],
+              "It is a question, so it ends with a question mark and starts with a capital letter."),
+            Q("spot", "What is the best way to find mistakes in your own writing?", "Read it aloud slowly, one sentence at a time",
+              ["Read it once very quickly", "Only check the spelling"],
+              "Slow reading aloud helps you notice mistakes of every kind."),
+        ],
+    },
 ]
 
-UPPER_TOPICS = [
-    {"id": "nouns", "emoji": "🏷️", "title": "Nouns and pronouns",
-     "blurb": "Abstract and concrete, countable and uncountable, plurals and pronouns.",
-     "lessons": ["k2_noun_types", "k2_countable", "k2_plurals", "u_less_fewer", "k2_pronouns", "u_relative_pronouns"]},
+
+# =====================================================================
+# TOPICS: how the lessons are grouped on screen
+#
+# Topic -> subtopics -> lessons. This follows the grammar and punctuation strands of the
+# Cambridge Primary English 0058 framework (Stages 1 to 6). Lessons inside a subtopic are
+# shown easiest first, using the stage in each lesson's framework codes.
+# Every lesson must appear exactly once. check_lessons() tells you if one is missing.
+# =====================================================================
+_LESSONS = {l["id"]: l for l in (_LOWER_BASE + _LOWER_NEW + _UPPER_BASE + _UPPER_NEW + _UPPER_NEW_2 + _NEW_3)}
+
+
+def stage_span(lesson):
+    """(first stage, last stage) read from the framework codes, e.g. ["1Rg.01", "2Wg.05"] -> (1, 2)."""
+    nums = []
+    for code in lesson.get("codes", []):
+        if str(code)[:1].isdigit():
+            nums.append(int(str(code)[0]))
+    return (min(nums), max(nums)) if nums else (1, 6)
+
+
+def S(sid, title, blurb, lessons):
+    return {"id": sid, "title": title, "blurb": blurb, "lessons": lessons}
+
+
+TOPICS = [
+    {"id": "sentences", "emoji": "💬", "title": "Sentences and clauses",
+     "blurb": "What a sentence is, the four kinds, and how to join and build them.",
+     "subtopics": [
+         S("what", "What is a sentence?", "Capital letters, full stops and the four kinds of sentence.",
+           ["k1_sentence", "l_sentence_types"]),
+         S("joining", "Joining ideas", "and, but, or, because, although and other connectives.",
+           ["k1_and_but_or", "l_connectives", "k2_connectives"]),
+         S("building", "Building sentences", "Simple, compound and complex sentences, clauses and variety.",
+           ["k2_sentence_types", "u_clauses", "u_sentence_variety"]),
+     ]},
+    {"id": "nouns", "emoji": "🏷️", "title": "Nouns",
+     "blurb": "Naming words: types of noun, plurals, quantifiers and articles.",
+     "subtopics": [
+         S("naming", "Naming words", "Common, proper, abstract and concrete nouns.",
+           ["k1_noun", "k1_proper", "k2_noun_types"]),
+         S("plurals", "Singular and plural", "One or more than one, and the spelling patterns.",
+           ["k1_plural", "k2_plurals"]),
+         S("countable", "Countable and uncountable", "Nouns you can count and nouns you cannot.",
+           ["k2_countable"]),
+         S("quantifiers", "Quantifiers", "some, most, both, either, neither, less and fewer.",
+           ["k2_quantifiers", "u_less_fewer"]),
+         S("articles", "a, an and the", "Choosing the right little word before a noun.",
+           ["k1_articles"]),
+     ]},
+    {"id": "pronouns", "emoji": "👩", "title": "Pronouns",
+     "blurb": "Words that stand in for nouns, and keeping them clear.",
+     "subtopics": [
+         S("personal", "Personal and possessive pronouns", "he, she, they, mine, yours and theirs.",
+           ["k1_pronouns", "k2_pronouns"]),
+         S("relative", "Relative pronouns", "who, which, that, whose, where and when.",
+           ["u_relative_pronouns"]),
+     ]},
     {"id": "verbs", "emoji": "🏃", "title": "Verbs",
-     "blurb": "Tenses, irregular past tense, past participles, agreement, modal verbs and the passive.",
-     "lessons": ["k2_tenses", "k2_irregular_past", "k2_past_participle", "k2_agreement", "k2_modal", "u_active_passive"]},
-    {"id": "adjectives_adverbs", "emoji": "🌈", "title": "Adjectives and adverbs",
-     "blurb": "Comparing with adjectives, shades of meaning, adverbs and adverbial phrases.",
-     "lessons": ["k2_adjectives", "k2_adverbs"]},
-    {"id": "sentences", "emoji": "🧩", "title": "Sentences and clauses",
-     "blurb": "Connectives, simple, compound and complex sentences, clauses and variety.",
-     "lessons": ["k2_connectives", "k2_sentence_types", "u_clauses", "u_sentence_variety"]},
+     "blurb": "Doing and being words, tenses, agreement, modal verbs and the passive.",
+     "subtopics": [
+         S("doing", "Doing and being words", "What a verb is, and the endings -s, -ing and -ed.",
+           ["k1_verb", "k1_ing_ed"]),
+         S("tenses", "Past, present and future", "Showing when something happens, and keeping it consistent.",
+           ["l_past_present", "k2_tenses"]),
+         S("irregular", "Irregular verbs and participles", "Verbs that change shape, and have, has and had.",
+           ["l_irregular_past", "k2_irregular_past", "k2_past_participle"]),
+         S("agreement", "Agreement and modal verbs", "Matching the verb to its subject, and can, might and must.",
+           ["k2_agreement", "k2_modal"]),
+         S("voice", "Active and passive", "Who does the action, and who receives it?",
+           ["u_active_passive"]),
+     ]},
+    {"id": "describing", "emoji": "🌈", "title": "Adjectives, adverbs and prepositions",
+     "blurb": "Words that describe nouns and verbs, and words that show place and time.",
+     "subtopics": [
+         S("adjectives", "Describing nouns", "Adjectives, noun phrases, comparing and shades of meaning.",
+           ["k1_noun_phrase", "k2_adjectives"]),
+         S("adverbs", "Describing verbs", "Adverbs and adverbial phrases: how, when, where and how often.",
+           ["k2_adverbs"]),
+         S("prepositions", "Place, time and direction", "Prepositions such as under, after and across.",
+           ["l_prepositions"]),
+     ]},
     {"id": "punctuation", "emoji": "✏️", "title": "Punctuation",
-     "blurb": "Commas, apostrophes, speech, colons, semi-colons, brackets and dashes.",
-     "lessons": ["k2_commas", "k2_apostrophes", "k2_direct_speech", "u_speech",
-                 "u_colons_semicolons", "u_parenthesis", "u_clear_punctuation"]},
+     "blurb": "End marks, commas, apostrophes, speech and more advanced marks.",
+     "subtopics": [
+         S("endmarks", "Capital letters and end marks", "Full stops, question marks and exclamation marks.",
+           ["l_end_marks"]),
+         S("commas", "Commas", "Lists, openers and making meaning clear.",
+           ["k1_commas", "k2_commas"]),
+         S("apostrophes", "Apostrophes", "Missing letters and belonging.",
+           ["l_apostrophes", "k2_apostrophes"]),
+         S("speech", "Speech", "Direct speech and reported speech.",
+           ["l_speech", "k2_direct_speech", "u_speech"]),
+         S("advanced", "Advanced punctuation", "Colons, semi-colons, ellipses, brackets, dashes and clear commas.",
+           ["u_colons_semicolons", "u_parenthesis", "u_clear_punctuation"]),
+     ]},
     {"id": "english", "emoji": "🧭", "title": "Word classes and Standard English",
-     "blurb": "Word classes, spoken and written English, and grammar detective work.",
-     "lessons": ["u_word_classes", "u_standard_english", "u_grammar_detective"]},
+     "blurb": "Naming the jobs words do, writing formally, and checking your work.",
+     "subtopics": [
+         S("classes", "Word classes", "Nouns, verbs, adjectives, adverbs, conjunctions and more.",
+           ["l_word_classes", "u_word_classes"]),
+         S("standard", "Standard English", "Spoken and written English, and dialogue.",
+           ["u_standard_english"]),
+         S("checking", "Checking and investigating", "Proofreading, and grammar detective work.",
+           ["k2_proofreading", "u_grammar_detective"]),
+     ]},
 ]
 
 
 def _build(topics):
     built = []
     for t in topics:
-        built.append({**t, "lessons": [_LESSONS[i] for i in t["lessons"]]})
+        subs = []
+        for s in t["subtopics"]:
+            lessons = sorted((_LESSONS[i] for i in s["lessons"]), key=stage_span)   # easiest stage first
+            subs.append({**s, "lessons": lessons})
+        built.append({**t, "subtopics": subs, "lessons": [l for s in subs for l in s["lessons"]]})
     return built
 
 
-_LOWER_TOPIC_LIST = _build(LOWER_TOPICS)
-_UPPER_TOPIC_LIST = _build(UPPER_TOPICS)
+_TOPIC_LIST = _build(TOPICS)
 
+# One level for everyone. The key "all" tells the screens there is no upper / lower split.
 LEVELS = {
-    "lower": {
-        "label": "Lower primary (KS1)",
-        "stages": "Stages 1 to 3",
-        "framework": "Grammar and punctuation, Stages 1 to 3 (1Rg to 3Rg, 1Wg to 3Wg)",
-        "topics": _LOWER_TOPIC_LIST,
-        "lessons": [l for t in _LOWER_TOPIC_LIST for l in t["lessons"]],
-    },
-    "upper": {
-        "label": "Upper primary (KS2)",
-        "stages": "Stages 4 to 6",
-        "framework": "Grammar and punctuation, Stages 4 to 6 (4Rg to 6Rg, 4Wg to 6Wg)",
-        "topics": _UPPER_TOPIC_LIST,
-        "lessons": [l for t in _UPPER_TOPIC_LIST for l in t["lessons"]],
+    "all": {
+        "label": "Grammar and punctuation",
+        "stages": "Stages 1 to 6",
+        "framework": "Grammar and punctuation, Stages 1 to 6 (1Rg to 6Rg, 1Wg to 6Wg)",
+        "topics": _TOPIC_LIST,
+        "lessons": [l for t in _TOPIC_LIST for l in t["lessons"]],
     },
 }
 
@@ -1775,15 +1947,15 @@ LEVELS = {
 def check_lessons():
     """Return a list of problems found in the lesson data (empty list = all good)."""
     problems, seen_ids = [], set()
-    used = [i for t in LOWER_TOPICS + UPPER_TOPICS for i in t["lessons"]]
+    placed = [i for t in TOPICS for s in t["subtopics"] for i in s["lessons"]]
     for lesson_id in _LESSONS:
-        if lesson_id not in used:
-            problems.append(f"{lesson_id}: not in any topic")
-    for level in LEVELS.values():
-        placed = [l["id"] for t in level["topics"] for l in t["lessons"]]
-        for lesson_id in placed:
-            if placed.count(lesson_id) > 1:
-                problems.append(f"{lesson_id}: appears twice in one level")
+        if lesson_id not in placed:
+            problems.append(f"{lesson_id}: not in any subtopic")
+    for lesson_id in placed:
+        if lesson_id not in _LESSONS:
+            problems.append(f"{lesson_id}: listed in TOPICS but no such lesson")
+        elif placed.count(lesson_id) > 1:
+            problems.append(f"{lesson_id}: appears twice")
     for lesson in _LESSONS.values():
         lid = lesson["id"]
         if lid in seen_ids:

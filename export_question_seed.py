@@ -54,7 +54,7 @@ EXAMPLES = [
 def lesson_rows():
     for section, module in (("grammar", grammar_lessons), ("language", language_lessons)):
         for level_key, level in module.LEVELS.items():
-            ks = "KS1" if level_key == "lower" else "KS2"
+            ks = "KS1" if level_key == "lower" else "KS2" if level_key == "upper" else "All stages"
             topics = level.get("topics")
             topic_of = {l["id"]: t["title"] for t in topics for l in t["lessons"]} if topics else {}
             for lesson in level["lessons"]:

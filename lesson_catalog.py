@@ -68,7 +68,7 @@ def catalog_for(age_band, db=None):
     band = "lower" if str(age_band).startswith("Lower") else "upper"
     entries, lines = {}, []
     for lid, info in lesson_index().items():
-        if info["level"] == band:
+        if info["level"] in (band, "all"):
             entries[lid] = info
             lines.append(f"{lid}={info['title']}")
     for row in spelling_lessons(db, band):
