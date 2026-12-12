@@ -76,6 +76,7 @@ def ilog(msg):
 from reading_section import render_reading_section, READING_UNIVERSE_CSS
 from dictation import dictation_button, join_text
 from games_arena import render_games_arena
+from sentence_linking_arena import render_sentence_linking_arena
 from writing_madlib import render_madlib
 from lesson_catalog import catalog_for
 from parent_reports import handle_report_links, render_parent_reports
@@ -2211,6 +2212,17 @@ elif nav == NAV_SPELLING:
         log_activity=safe_log_activity,
     )
 
+elif "Sentence" in str(nav) or "Gym" in str(nav):
+    render_sentence_linking_arena(
+        supabase_client=get_db(),
+        award_xp_callback=lambda points, _source: award_xp(points),
+        log_activity=lambda event, payload: safe_log_activity(
+            "quiz", "Sentence & Paragraph Gym", str(payload.get("drill_id", "")),
+            score_or_grade="Passed" if payload.get("passed") else "Try again",
+            xp_earned=payload.get("xp_awarded", 0), details=payload,
+        ),
+    )
+
 elif nav == "🏆 Progress & Badges":
     from auth_progress import get_student_dashboard_data, compute_title, _parse_badges, refresh_student_profile
 
@@ -2323,6 +2335,9 @@ elif nav == "🏆 Progress & Badges":
 
     st.markdown("---")
     render_parent_reports(get_db(), profile)
+
+else:
+    st.warning(f"No page is connected to the menu item '{nav}' yet.")
 
 with xp_panel.container():
     live_xp = int(st.session_state["xp"])
