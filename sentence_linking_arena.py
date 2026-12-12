@@ -1,5 +1,5 @@
-import os
 import csv
+import os
 import re
 from typing import Callable, Optional
 import streamlit as st
@@ -176,7 +176,53 @@ DEFAULT_LESSON_CAROUSELS = {
             "after": "**When marine animals swallow these plastics,** the waste can block their stomachs.",
         },
     ],
+    "L8": [
+        {
+            "badge": "Slide 1 of 3 · The Goal",
+            "title": "Open Fiction Settings with Varied Starters",
+            "body": "Instead of starting every story scene the same way, vary your openings using **Subject + Verb**, **Where/When + comma**, **Questions**, or **-ing / -ed / -ly + comma**.",
+            "before": "The forest was dark. Trees were tall. A wolf howled.",
+            "after": "**Deep inside the shadowy pine forest,** a lone wolf howled at the rising moon.",
+        },
+        {
+            "badge": "Slide 2 of 3 · How to Do It",
+            "title": "Pick the Right Starter for the Mood",
+            "body": "- **Where/When + comma:** *By the rocky shore,* / *Before sunrise,*\n- **-ing / -ed + comma:** *Shivering in the damp cave,* / *Surrounded by tall reeds,*\n- **Question or -ly + comma:** *What echoed across the canyon?* / *Quietly, mist covered the valley.*",
+            "before": "He opened the door. It was creaky.",
+            "after": "**Slowly,** Leo pushed open the creaky cellar door.",
+        },
+        {
+            "badge": "Slide 3 of 3 · What's Expected",
+            "title": "Your Fiction Setting Checklist",
+            "body": "1. Establish **where** or **when** the scene takes place.\n2. Include a **comma** after Where/When, -ing/-ed, or -ly openers.\n3. Check capital letters and end punctuation (`.`, `!`, `?`).",
+            "before": "the cave was cold",
+            "after": "**Damp and echoing,** the sea cave smelled of salt and kelp.",
+        },
+    ],
 }
+
+
+BUILTIN_FALLBACK_DRILLS = [
+    {
+        "drill_id": "GYM-L1-001",
+        "level": "LP",
+        "skill_category": "Sentence Openers",
+        "lesson_code": "L1",
+        "lesson_title": "Ditching He / It / Name Starters",
+        "rule_tip": "Move WHEN or WHERE to the front of a sentence so every line does not start with He, It, or a name.",
+        "drill_type": "mcq",
+        "prompt_text": "Which sentence avoids starting with 'He', 'It', or a character's name?",
+        "context_snippet": "Tom walked to the pond. He saw a green frog. It jumped onto a lily pad.",
+        "option_a": "He hopped into the cool water.",
+        "option_b": "With a loud splash, the frog leaped into the cool water.",
+        "option_c": "Tom watched the frog swim away.",
+        "correct_answer": "With a loud splash, the frog leaped into the cool water.",
+        "forbidden_starters": [],
+        "required_keywords": [],
+        "explanation": "Starting with 'With a loud splash,' adds action and breaks up repetitive name/pronoun openers.",
+        "xp_reward": 10,
+    },
+]
 
 
 def _emit_activity(log_activity: Optional[Callable], event_name: str, payload: dict):
@@ -202,26 +248,43 @@ def load_drill_bank(
     if supabase_client is not None:
         try:
             res = supabase_client.table(table_name).select("*").execute()
-            if res.data:
-                rows = res.data
+            data = getattr(res, "data", None)
+            if isinstance(data, list) and len(data) > 0:
+                rows = data
         except Exception:
             rows = []
 
-    if not rows and os.path.exists(csv_path):
-        with open(csv_path, mode="r", encoding="utf-8-sig", newline="") as f:
-            reader = csv.DictReader(f)
-            rows = list(reader)
+    if not rows:
+        for candidate in [csv_path, "sentence_linking_drills-v2.csv", "sentence_linking_drills.csv"]:
+            if candidate and os.path.exists(candidate):
+                try:
+                    with open(candidate, mode="r", encoding="utf-8-sig", newline="") as f:
+                        reader = csv.DictReader(f)
+                        rows = list(reader)
+                    if rows:
+                        break
+                except Exception:
+                    rows = []
+
+    if not rows:
+        rows = list(BUILTIN_FALLBACK_DRILLS)
 
     cleaned = []
     for r in rows:
+        if not isinstance(r, dict):
+            continue
+        try:
+            xp_val = int(float(r.get("xp_reward") or 10))
+        except Exception:
+            xp_val = 10
         item = {
             "drill_id": str(r.get("drill_id", "")).strip(),
             "level": str(r.get("level", "")).strip().upper(),
-            "skill_category": str(r.get("skill_category", "")).strip(),
-            "lesson_code": str(r.get("lesson_code", "")).strip().upper(),
-            "lesson_title": str(r.get("lesson_title", "")).strip(),
+            "skill_category": str(r.get("skill_category", "Sentence Skills")).strip() or "Sentence Skills",
+            "lesson_code": str(r.get("lesson_code", "L1")).strip().upper() or "L1",
+            "lesson_title": str(r.get("lesson_title", "Sentence Practice")).strip() or "Sentence Practice",
             "rule_tip": str(r.get("rule_tip", "")).strip(),
-            "drill_type": str(r.get("drill_type", "mcq")).strip().lower(),
+            "drill_type": str(r.get("drill_type", "mcq")).strip().lower() or "mcq",
             "prompt_text": str(r.get("prompt_text", "")).strip(),
             "context_snippet": str(r.get("context_snippet", "")).strip(),
             "option_a": str(r.get("option_a", "")).strip(),
@@ -239,7 +302,7 @@ def load_drill_bank(
                 if x.strip()
             ],
             "explanation": str(r.get("explanation", "")).strip(),
-            "xp_reward": int(r.get("xp_reward") or 10),
+            "xp_reward": xp_val,
         }
         if item["drill_id"]:
             cleaned.append(item)
@@ -346,122 +409,143 @@ def render_sentence_linking_arena(
     log_activity: Optional[Callable] = None,
     **kwargs,
 ):
-    st.markdown("## 🏋️ Sentence & Paragraph Gym")
-    st.caption("Workout drills to upgrade choppy sentences and build stronger, better-linked paragraphs—one lesson at a time.")
-    drills = load_drill_bank(csv_path=csv_path, supabase_client=supabase_client)
-    if not drills:
-        st.error(f"No drills found. Make sure `{csv_path}` exists in your app directory.")
-        return
-    st.session_state.setdefault("sl_completed_ids", set())
-    st.session_state.setdefault("sl_xp_earned", 0)
-    st.session_state.setdefault("sl_streak", 0)
-    st.session_state.setdefault("sl_feedback", None)
-    lessons_ordered = []
-    lessons_by_label = {}
-    lesson_meta = {}
-    for d in drills:
-        num_match = re.search(r"(\d+)", d["lesson_code"])
-        lesson_num = num_match.group(1) if num_match else d["lesson_code"]
-        label = f"Lesson {lesson_num}: {d['lesson_title']} ({d['skill_category']})"
-        if label not in lessons_by_label:
-            lessons_ordered.append(label)
-            lessons_by_label[label] = []
-            lesson_meta[label] = (d["lesson_code"], d["lesson_title"])
-        lessons_by_label[label].append(d)
-    total_completed = len(st.session_state["sl_completed_ids"])
-    col_les, col_xp, col_str = st.columns([2.6, 1, 1])
-    with col_les:
-        lesson_label = st.selectbox("Choose Lesson (in order)", options=lessons_ordered, key="gym_lesson_select")
-    with col_xp:
-        st.metric("Gym XP", f"{st.session_state['sl_xp_earned']} XP")
-    with col_str:
-        st.metric("Streak", f"{st.session_state['sl_streak']} 🔥")
-    active_drills = lessons_by_label.get(lesson_label, [])
-    if not active_drills:
-        st.info("No drills available for this lesson yet.")
-        return
-    lesson_code, lesson_title = lesson_meta[lesson_label]
-    _render_lesson_carousel(lesson_code, lesson_title, active_drills[0])
-    st.markdown("---")
-    completed_in_lesson = sum(1 for d in active_drills if d["drill_id"] in st.session_state["sl_completed_ids"])
-    st.markdown(f"**Lesson Progress:** `{completed_in_lesson} / {len(active_drills)}` drills completed · Total Gym Completed: `{total_completed} / {len(drills)}`")
-    st.progress(completed_in_lesson / max(len(active_drills), 1))
-    idx_key = f"gym_idx_{lesson_code}"
-    st.session_state.setdefault(idx_key, 0)
-    current_idx = st.session_state[idx_key] % len(active_drills)
-    drill = active_drills[current_idx]
-    with st.container(border=True):
-        badge_status = "✅ Completed" if drill["drill_id"] in st.session_state["sl_completed_ids"] else f"⭐ +{drill['xp_reward']} XP"
-        st.markdown(f"**Drill {current_idx + 1} of {len(active_drills)}** · `{drill['drill_id']}` · {badge_status}")
-        st.markdown(f"### {drill['prompt_text']}")
-        if drill["context_snippet"]:
-            st.markdown(f"> {drill['context_snippet']}")
-        form_key = f"gym_form_{drill['drill_id']}_{current_idx}"
-        with st.form(key=form_key):
-            user_response = ""
-            if drill["drill_type"] in ("mcq", "chip"):
-                options = [opt for opt in [drill["option_a"], drill["option_b"], drill["option_c"]] if opt]
-                user_response = st.radio("Choose the best option:", options=options, index=None, key=f"radio_{form_key}")
-            else:
-                user_response = st.text_input("Type your improved sentence:", placeholder="Write one complete, linked sentence...", key=f"input_{form_key}")
-            submitted = st.form_submit_button("Check Answer", type="primary")
-        if submitted:
-            if not user_response:
-                st.warning("Please select or type an answer before checking.")
-            else:
-                passed = False
-                feedback_msg = ""
+    try:
+        st.markdown("## 🏋️ Sentence & Paragraph Gym")
+        st.caption("Workout drills to upgrade choppy sentences and build stronger, better-linked paragraphs—one lesson at a time.")
+
+        drills = load_drill_bank(csv_path=csv_path, supabase_client=supabase_client)
+        if not drills:
+            st.warning("No drills were loaded. Check your CSV or Supabase `sentence_linking_drills` table.")
+            return
+
+        st.session_state.setdefault("sl_completed_ids", set())
+        st.session_state.setdefault("sl_xp_earned", 0)
+        st.session_state.setdefault("sl_streak", 0)
+        st.session_state.setdefault("sl_feedback", None)
+
+        lessons_ordered = []
+        lessons_by_label = {}
+        lesson_meta = {}
+        for d in drills:
+            num_match = re.search(r"(\d+)", d["lesson_code"])
+            lesson_num = num_match.group(1) if num_match else d["lesson_code"]
+            label = f"Lesson {lesson_num}: {d['lesson_title']} ({d['skill_category']})"
+            if label not in lessons_by_label:
+                lessons_ordered.append(label)
+                lessons_by_label[label] = []
+                lesson_meta[label] = (d["lesson_code"], d["lesson_title"])
+            lessons_by_label[label].append(d)
+
+        if "gym_lesson_select" in st.session_state and st.session_state["gym_lesson_select"] not in lessons_ordered:
+            st.session_state["gym_lesson_select"] = lessons_ordered[0]
+
+        total_completed = len(st.session_state["sl_completed_ids"])
+        col_les, col_xp, col_str = st.columns([2.6, 1, 1])
+        with col_les:
+            lesson_label = st.selectbox("Choose Lesson (in order)", options=lessons_ordered, key="gym_lesson_select")
+        with col_xp:
+            st.metric("Gym XP", f"{st.session_state['sl_xp_earned']} XP")
+        with col_str:
+            st.metric("Streak", f"{st.session_state['sl_streak']} 🔥")
+
+        active_drills = lessons_by_label.get(lesson_label, [])
+        if not active_drills:
+            st.info("No drills available for this lesson yet.")
+            return
+
+        lesson_code, lesson_title = lesson_meta[lesson_label]
+        _render_lesson_carousel(lesson_code, lesson_title, active_drills[0])
+
+        st.markdown("---")
+
+        completed_in_lesson = sum(1 for d in active_drills if d["drill_id"] in st.session_state["sl_completed_ids"])
+        st.markdown(f"**Lesson Progress:** `{completed_in_lesson} / {len(active_drills)}` drills completed · Total Gym Completed: `{total_completed} / {len(drills)}`")
+        st.progress(completed_in_lesson / max(len(active_drills), 1))
+
+        idx_key = f"gym_idx_{lesson_code}"
+        st.session_state.setdefault(idx_key, 0)
+        current_idx = st.session_state[idx_key] % len(active_drills)
+        drill = active_drills[current_idx]
+
+        with st.container(border=True):
+            badge_status = "✅ Completed" if drill["drill_id"] in st.session_state["sl_completed_ids"] else f"⭐ +{drill['xp_reward']} XP"
+            st.markdown(f"**Drill {current_idx + 1} of {len(active_drills)}** · `{drill['drill_id']}` · {badge_status}")
+            st.markdown(f"### {drill['prompt_text']}")
+            if drill["context_snippet"]:
+                st.markdown(f"> {drill['context_snippet']}")
+
+            form_key = f"gym_form_{drill['drill_id']}_{current_idx}"
+            with st.form(key=form_key):
+                user_response = ""
                 if drill["drill_type"] in ("mcq", "chip"):
-                    passed = user_response.strip().lower() == drill["correct_answer"].strip().lower()
-                    if passed:
-                        feedback_msg = f"Spot on! {drill['explanation']}"
+                    options = [opt for opt in [drill["option_a"], drill["option_b"], drill["option_c"]] if opt]
+                    user_response = st.radio("Choose the best option:", options=options, index=None, key=f"radio_{form_key}")
+                else:
+                    user_response = st.text_input("Type your improved sentence:", placeholder="Write one complete, linked sentence...", key=f"input_{form_key}")
+                submitted = st.form_submit_button("Check Answer", type="primary")
+
+            if submitted:
+                if not user_response:
+                    st.warning("Please select or type an answer before checking.")
+                else:
+                    passed = False
+                    feedback_msg = ""
+                    if drill["drill_type"] in ("mcq", "chip"):
+                        passed = user_response.strip().lower() == drill["correct_answer"].strip().lower()
+                        if passed:
+                            feedback_msg = f"Spot on! {drill['explanation']}"
+                        else:
+                            feedback_msg = f"Not quite. Best answer: **{drill['correct_answer']}**. {drill['explanation']}"
                     else:
-                        feedback_msg = f"Not quite. Best answer: **{drill['correct_answer']}**. {drill['explanation']}"
+                        passed, feedback_msg = _deterministic_rewrite_check(user_response, drill)
+                        if passed and ai_eval_callback is not None:
+                            passed, feedback_msg = ai_eval_callback(user_response, drill)
+                    st.session_state["sl_feedback"] = (drill["drill_id"], passed, feedback_msg)
+                    if passed:
+                        st.session_state["sl_streak"] += 1
+                        xp_gained = 0
+                        if drill["drill_id"] not in st.session_state["sl_completed_ids"]:
+                            st.session_state["sl_completed_ids"].add(drill["drill_id"])
+                            xp_gained = drill["xp_reward"]
+                            st.session_state["sl_xp_earned"] += xp_gained
+                            if award_xp_callback is not None:
+                                award_xp_callback(xp_gained, f"Gym {drill['drill_id']}")
+                        _emit_activity(log_activity, "sentence_gym_drill_passed", {"arena": "sentence_paragraph_gym", "drill_id": drill["drill_id"], "lesson_code": drill["lesson_code"], "passed": True, "xp_awarded": xp_gained})
+                    else:
+                        st.session_state["sl_streak"] = 0
+                        _emit_activity(log_activity, "sentence_gym_drill_retry", {"arena": "sentence_paragraph_gym", "drill_id": drill["drill_id"], "lesson_code": drill["lesson_code"], "passed": False})
+
+            fb = st.session_state.get("sl_feedback")
+            if fb and fb[0] == drill["drill_id"]:
+                _, is_ok, msg = fb
+                if is_ok:
+                    st.success(msg)
+                    if drill["drill_type"] == "rewrite" and drill["correct_answer"]:
+                        st.caption(f"**WAGOLL Sample:** {drill['correct_answer']}")
                 else:
-                    passed, feedback_msg = _deterministic_rewrite_check(user_response, drill)
-                    if passed and ai_eval_callback is not None:
-                        passed, feedback_msg = ai_eval_callback(user_response, drill)
-                st.session_state["sl_feedback"] = (drill["drill_id"], passed, feedback_msg)
-                if passed:
-                    st.session_state["sl_streak"] += 1
-                    xp_gained = 0
-                    if drill["drill_id"] not in st.session_state["sl_completed_ids"]:
-                        st.session_state["sl_completed_ids"].add(drill["drill_id"])
-                        xp_gained = drill["xp_reward"]
-                        st.session_state["sl_xp_earned"] += xp_gained
-                        if award_xp_callback is not None:
-                            award_xp_callback(xp_gained, f"Gym {drill['drill_id']}")
-                    _emit_activity(log_activity, "sentence_gym_drill_passed", {"arena": "sentence_paragraph_gym", "drill_id": drill["drill_id"], "lesson_code": drill["lesson_code"], "passed": True, "xp_awarded": xp_gained})
-                else:
-                    st.session_state["sl_streak"] = 0
-                    _emit_activity(log_activity, "sentence_gym_drill_retry", {"arena": "sentence_paragraph_gym", "drill_id": drill["drill_id"], "lesson_code": drill["lesson_code"], "passed": False})
-        fb = st.session_state.get("sl_feedback")
-        if fb and fb[0] == drill["drill_id"]:
-            _, is_ok, msg = fb
-            if is_ok:
-                st.success(msg)
-                if drill["drill_type"] == "rewrite" and drill["correct_answer"]:
-                    st.caption(f"**WAGOLL Sample:** {drill['correct_answer']}")
-            else:
-                st.error(msg)
-        nav1, nav2, nav3 = st.columns([1, 1, 1.3])
-        with nav1:
-            if st.button("⬅️ Previous Drill", key=f"prev_{form_key}", use_container_width=True):
-                st.session_state[idx_key] = (current_idx - 1) % len(active_drills)
-                st.session_state["sl_feedback"] = None
-                st.rerun()
-        with nav2:
-            if st.button("Next Drill ➡️", key=f"next_{form_key}", use_container_width=True):
-                st.session_state[idx_key] = (current_idx + 1) % len(active_drills)
-                st.session_state["sl_feedback"] = None
-                st.rerun()
-        with nav3:
-            curr_lesson_pos = lessons_ordered.index(lesson_label)
-            if curr_lesson_pos < len(lessons_ordered) - 1:
-                if st.button("Next Lesson ⏭️", key=f"next_les_{form_key}", use_container_width=True):
-                    st.session_state["gym_lesson_select"] = lessons_ordered[curr_lesson_pos + 1]
+                    st.error(msg)
+
+            nav1, nav2, nav3 = st.columns([1, 1, 1.3])
+            with nav1:
+                if st.button("⬅️ Previous Drill", key=f"prev_{form_key}", use_container_width=True):
+                    st.session_state[idx_key] = (current_idx - 1) % len(active_drills)
                     st.session_state["sl_feedback"] = None
                     st.rerun()
+            with nav2:
+                if st.button("Next Drill ➡️", key=f"next_{form_key}", use_container_width=True):
+                    st.session_state[idx_key] = (current_idx + 1) % len(active_drills)
+                    st.session_state["sl_feedback"] = None
+                    st.rerun()
+            with nav3:
+                curr_lesson_pos = lessons_ordered.index(lesson_label)
+                if curr_lesson_pos < len(lessons_ordered) - 1:
+                    if st.button("Next Lesson ⏭️", key=f"next_les_{form_key}", use_container_width=True):
+                        st.session_state["gym_lesson_select"] = lessons_ordered[curr_lesson_pos + 1]
+                        st.session_state["sl_feedback"] = None
+                        st.rerun()
+    except Exception as exc:
+        st.error(f"Sentence & Paragraph Gym error: {exc}")
+        st.exception(exc)
 
 
 if __name__ == "__main__":
