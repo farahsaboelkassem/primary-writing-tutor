@@ -12,6 +12,7 @@ from reading_content import (
     SKILLS,
     SKILL_BY_ID,
 )
+from reading_ai import generate_ai_exam
 from reading_data import GENRE_LABEL, load_reading
 
 try:
@@ -465,6 +466,12 @@ def _safe_pdf_text(text: str) -> str:
     return text.encode("latin-1", errors="replace").decode("latin-1")
 
 
+CATEGORY_COLOURS = {  # one highlight colour for each skill group
+    "understand": (255, 236, 153), "craft": (255, 204, 213),
+    "structure": (197, 232, 255), "language": (204, 242, 204),
+}
+
+
 def _build_mock_pdf(spec: dict, title: str, include_key: bool) -> bytes:
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=15)
@@ -525,8 +532,12 @@ def _build_mock_pdf(spec: dict, title: str, include_key: bool) -> bytes:
             for q in block["qs"]:
                 number += 1
                 s = SKILL_BY_ID[q["skill"]]
-                line(f"{number}. [{s['code']}] {s['name'].split(':')[0]}   ({q['marks']} mark{'s' if q['marks'] != 1 else ''})",
-                     10, "B", 6)
+                pdf.set_fill_color(*CATEGORY_COLOURS[s["group"]])
+                pdf.set_font("Helvetica", "B", 10)
+                pdf.multi_cell(0, 7, _safe_pdf_text(
+                    f"Question {number}  |  {s['name'].split(':')[0].upper()} [{s['code']}]  |  "
+                    f"{q['marks']} mark{'s' if q['marks'] != 1 else ''}"), fill=True, new_x="LMARGIN", new_y="NEXT")
+                line("    " + q["q"], 9, "I", 5)
                 line("    Answer: " + _model_answer(q), 10, "", 5.5)
                 if q["kind"] == "short" and q["acc"]:
                     line("    Accept answers such as: " + ", ".join(q["acc"]), 9, "I", 5)
@@ -568,17 +579,10 @@ def _render_mock_exams(data: dict, band: str, stage_label: str) -> None:
     c1, c2 = st.columns(2)
     with c1:
         paper = st.selectbox("Paper (genre)", list(PAPERS), key=f"mock_paper_{band}")
-        include_practice = st.checkbox(
-            "Also use the short practice passages", key=f"mock_incl_{band}",
-            help="Adds the shorter practice texts to the pool, which gives more text types to choose from.")
-        pool_all = _exam_pool(data, band, PAPERS[paper], (), include_practice)
-        counts = Counter(t["subgenre"] for t in pool_all)
-        subgenres = st.multiselect(
-            "Text types (leave empty for any)", sorted(counts), format_func=lambda s: f"{s} ({counts[s]})",
-            key=f"mock_sub_{band}_{_slug(paper)}_{int(include_practice)}",
-            help="The number is how many texts of that type are available.")
-        target = st.slider("Total marks", 10, 50, 30, step=5, key=f"mock_marks_{band}",
-                           help="The question bank may hold fewer matching marks than you ask for.")
+        counts = Counter(t["subgenre"] for t in _exam_pool(data, band, PAPERS[paper], (), True))
+        subgenres = st.multiselect("Text types (leave empty for any)", sorted(counts),
+                                   key=f"mock_sub_{band}_{_slug(paper)}")
+        target = st.slider("Total marks", 10, 50, 30, step=5, key=f"mock_marks_{band}")
         difficulty = st.select_slider("Difficulty", list(DIFFICULTY), value="Balanced", key=f"mock_diff_{band}")
     with c2:
         quick = st.selectbox("Skills", ["All skills", "Reading skills only", "Language skills only", "Pick my own"],
@@ -596,8 +600,6 @@ def _render_mock_exams(data: dict, band: str, stage_label: str) -> None:
                                     key=f"mock_pick_{band}")
         lang_marks = st.slider("Marks for the Language Section", 0, 15, 10, step=5, key=f"mock_lang_{band}",
                                help="Grammar, punctuation, vocabulary and sentence questions.")
-        seed = st.number_input("Version number", 1, 999, 1, key=f"mock_seed_{band}",
-                               help="Change this to get a different mix of questions.")
     title = st.text_input("Exam title", value=f"{stage_label} Reading Mock Exam", key=f"mock_title_{band}")
     include_key = st.checkbox("Include the mark scheme in the PDF (answers, skill codes and a weak-spot tracker)",
                               value=True, key=f"mock_key_{band}")
@@ -607,14 +609,27 @@ def _render_mock_exams(data: dict, band: str, stage_label: str) -> None:
         if not skills:
             st.warning("Choose at least one skill.")
         else:
-            st.session_state[state_key] = build_mock_exam(
-                data, band, paper, target, skills, difficulty, lang_marks, int(seed), tuple(subgenres), include_practice)
-            st.session_state[f"{state_key}_n"] = st.session_state.get(f"{state_key}_n", 0) + 1
+            build_n = st.session_state.get(f"{state_key}_n", 0) + 1
+            try:
+                with st.spinner("Writing a new exam. This can take a minute or two..."):
+                    spec = generate_ai_exam(band, paper, PAPERS[paper], target, skills, difficulty, lang_marks,
+                                            tuple(subgenres))
+            except Exception as exc:
+                print(f"[inky] reading: AI mock exam failed: {exc}")
+                spec = build_mock_exam(data, band, paper, target, skills, difficulty, lang_marks, build_n,
+                                       tuple(subgenres), True)
+                spec["ai_error"] = str(exc)
+            st.session_state[state_key] = spec
+            st.session_state[f"{state_key}_n"] = build_n
             st.session_state.pop(f"mock_{band}_checked", None)
 
     spec = st.session_state.get(state_key)
     if not spec:
         return
+    if spec.get("ai_error"):
+        st.warning("The AI could not write an exam just now, so this one uses saved questions. Try again in a moment.")
+        if _teacher_debug():
+            st.caption(spec["ai_error"][:300])
     if not spec["blocks"]:
         st.warning("No questions match those choices. Try more skills, another paper or text type, "
                    "or tick the practice passages.")
@@ -625,11 +640,7 @@ def _render_mock_exams(data: dict, band: str, stage_label: str) -> None:
         unsafe_allow_html=True,
     )
     if spec["total"] < spec["requested"]:
-        st.caption(
-            f"This exam has {spec['total']} marks, fewer than the {spec['requested']} you asked for, because that is all the "
-            "texts for these choices hold. Choose more text types, tick the practice passages, or add more exam texts "
-            "to the reading_texts table."
-        )
+        st.caption(f"This exam has {spec['total']} marks rather than {spec['requested']}. Build again for a new one.")
     if spec.get("text_types"):
         st.caption("Text types: " + ", ".join(spec["text_types"]))
     st.caption("Skills covered: " + ", ".join(f"{SKILL_BY_ID[s]['name'].split(':')[0]} ({SKILL_BY_ID[s]['code']})"
