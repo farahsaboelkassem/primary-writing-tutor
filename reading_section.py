@@ -1,17 +1,18 @@
 import html
 import random
+import re
+from collections import Counter
 
 import streamlit as st
 
 from reading_content import (
-    EXAM_TEXTS,
     GROUPS,
     LANGUAGE_SKILLS,
-    PRACTICE,
     READING_SKILLS,
     SKILLS,
     SKILL_BY_ID,
 )
+from reading_data import GENRE_LABEL, load_reading
 
 try:
     from fpdf import FPDF
@@ -65,6 +66,29 @@ PAPERS = {
     "Both papers (non-fiction and fiction)": ["non-fiction", "fiction", "playscript"],
 }
 DIFFICULTY = {"Gentler": 1, "Balanced": 2, "Stretching": 3}
+VIEW_SKILL, VIEW_MOCK = "🎯 Skill Practice", "📝 Mock Exams"
+
+
+def _slug(text):
+    return re.sub(r"[^a-z0-9]+", "_", str(text).lower()).strip("_")
+
+
+def _level(pct):
+    return "Strong" if pct >= 80 else "Growing" if pct >= 60 else "Needs support"
+
+
+def _practise(skill_id, band):
+    """Button callback: open Skill Practice on this skill."""
+    st.session_state["reading_view"] = VIEW_SKILL
+    st.session_state[f"rd_group_{band}"] = "all"
+    st.session_state[f"rd_skill_{band}_all"] = skill_id
+
+
+def _teacher_debug():
+    try:
+        return str(st.secrets.get("DEBUG_ERRORS", "false")).strip().lower() in ("true", "1", "yes", "on")
+    except Exception:
+        return False
 
 
 # ------------------------------------------------------------------
@@ -183,35 +207,35 @@ def _feedback(q: dict, earned: int, verdict: str) -> None:
         st.error(f"❌ Not quite. Model answer: {model}")
 
 
-def _pay_for_attempt(hooks, title: str, skill_key: str, earned: int, total: int) -> None:
-    """Log a checked reading attempt, and pay XP the first time this exact set is finished (capped per day)."""
-    if not total:
-        return
-    award_xp, log = (hooks or {}).get("award_xp"), (hooks or {}).get("log")
-    xp = 0
-    try:
-        from auth_progress import logged_before
-        first = not logged_before("Reading", title, "reading_practice")
-    except Exception:
-        first = True
-    if first:
-        xp = round(5 + 15 * earned / total)
-        try:
-            from xp_rules import cap_left
-            xp = min(xp, cap_left("Reading"))
-        except Exception as exc:
-            print(f"[inky] reading: could not check the daily XP limit: {exc}")
-    if callable(log):
-        log("reading_practice", "Reading", title, score_or_grade=f"{earned}/{total}",
-            genre_or_skill=skill_key, xp_earned=xp)
-    if xp and callable(award_xp):
-        award_xp(xp)
-    st.toast(f"⭐ +{xp} XP" if xp else "Saved! XP is paid the first time you finish each reading.")
+def _skill_tag(skill_id):
+    s = SKILL_BY_ID[skill_id]
+    return f"{s['icon']} {s['name'].split(':')[0]} ({s['code']})"
 
 
-def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str, on_checked=None):
+def _render_breakdown(per_skill, band):
+    """After a mock exam is marked: marks by skill, so weak spots stand out, with a button to practise each."""
+    st.markdown("#### 🎯 Where the marks came from")
+    order = {s["id"]: n for n, s in enumerate(SKILLS)}
+    for skill_id in sorted(per_skill, key=order.get):
+        got, total, nums = per_skill[skill_id]
+        pct = round(100 * got / total) if total else 0
+        c1, c2, c3, c4 = st.columns([3.2, 1.6, 1.8, 1.6], vertical_alignment="center")
+        c1.markdown(f"**{_skill_tag(skill_id)}**  \n<span style='opacity:.7'>Questions {', '.join(map(str, nums))}</span>",
+                    unsafe_allow_html=True)
+        c2.markdown(f"{got} / {total}")
+        c3.markdown(f"{'🟢' if pct >= 80 else '🟡' if pct >= 60 else '🔴'} {_level(pct)}")
+        if pct < 80:
+            c4.button("Practise", key=f"bd_{band}_{skill_id}", on_click=_practise, args=(skill_id, band),
+                      use_container_width=True)
+    st.caption("Written answers are marked by key words, so a good answer worded differently can lose its mark here. "
+               "Check any written answers before relying on a weak spot.")
+
+
+def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str,
+              band: str = "", show_codes: bool = False, breakdown: bool = False):
     """Shows blocks (each with optional heading, text and questions) as one form and marks it.
 
+    show_codes adds each question's skill tag to its feedback. breakdown adds marks by skill underneath the score.
     Returns (earned, total, checked)."""
     ver = st.session_state.setdefault(f"{state_prefix}_ver", 0)
     checked_key = f"{state_prefix}_checked"
@@ -220,6 +244,7 @@ def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str, o
 
     summary = st.container()
     earned_total, marks_total = 0, 0
+    per_skill = {}
 
     with st.form(form_prefix):
         number = 0
@@ -227,7 +252,7 @@ def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str, o
             if block.get("heading"):
                 st.markdown(f"### {block['heading']}")
             if block.get("text"):
-                _passage_card(block.get("title", ""), block.get("genre", "text"), block["text"])
+                _passage_card(block.get("title", ""), block.get("tag") or block.get("genre", "text"), block["text"])
             for q in block["qs"]:
                 number += 1
                 ans = _ask(q, number, form_prefix)
@@ -236,6 +261,12 @@ def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str, o
                     earned, verdict = _grade(q, ans)
                     earned_total += earned
                     _feedback(q, earned, verdict)
+                    if show_codes:
+                        st.caption(f"Skill: {_skill_tag(q['skill'])}")
+                    row = per_skill.setdefault(q["skill"], [0, 0, []])
+                    row[0] += earned
+                    row[1] += q["marks"]
+                    row[2].append(number)
                 st.markdown("---")
         submitted = st.form_submit_button(button_label, type="primary")
 
@@ -247,12 +278,10 @@ def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str, o
         with summary:
             pct = round(100 * earned_total / marks_total) if marks_total else 0
             st.markdown(f"#### Score: {earned_total} / {marks_total} ({pct}%)")
-            st.caption("Written answers are marked by matching key words, so please check them against the model answers.")
-    if checked and on_checked:  # once per attempt (the attempt number goes up when the child starts again)
-        flag = f"{state_prefix}_rewarded_{ver}"
-        if not st.session_state.get(flag):
-            st.session_state[flag] = True
-            on_checked(earned_total, marks_total)
+            if breakdown:
+                _render_breakdown(per_skill, band)
+            else:
+                st.caption("Written answers are marked by matching key words, so please check them against the model answers.")
     if checked and st.button("Start again", key=f"{form_prefix}_reset"):
         st.session_state[f"{state_prefix}_ver"] = ver + 1
         st.session_state[checked_key] = False
@@ -263,7 +292,7 @@ def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str, o
 # ------------------------------------------------------------------
 # Subsection 1: Skill practice
 # ------------------------------------------------------------------
-def _render_skill_practice(band: str, stage_label: str, hooks=None) -> None:
+def _render_skill_practice(data: dict, band: str, stage_label: str) -> None:
     st.subheader("Skill Practice")
     st.caption("Pick a skill, read the tips, then try a short reading with questions.")
 
@@ -298,7 +327,7 @@ def _render_skill_practice(band: str, stage_label: str, hooks=None) -> None:
         for tip in skill["tips"][band]:
             st.markdown(f"- {tip}")
 
-    sets = PRACTICE.get((skill_id, band), [])
+    sets = data["practice"].get((skill_id, band), [])
     if not sets:
         st.info("No practice readings for this skill and stage yet.")
         return
@@ -310,10 +339,8 @@ def _render_skill_practice(band: str, stage_label: str, hooks=None) -> None:
     chosen = sets[idx]
 
     blocks = [{"title": chosen["title"], "genre": chosen["genre"], "text": chosen["text"], "qs": chosen["qs"]}]
-    attempt_title = f"{skill['name']}: {chosen['title']} ({stage_label})"
     earned, total, checked = _run_quiz(
-        blocks, prefix=f"pr_{chosen['id']}", state_prefix=f"pr_{chosen['id']}", button_label="Check my answers",
-        on_checked=lambda e, t: _pay_for_attempt(hooks, attempt_title, skill_id, e, t),
+        blocks, prefix=f"pr_{chosen['id']}", state_prefix=f"pr_{chosen['id']}", button_label="Check my answers"
     )
     if checked and total:
         scores = st.session_state.setdefault("reading_best", {})
@@ -336,9 +363,21 @@ def _pick_questions(candidates: list, budget: int, desired_level: int, rng: rand
     return chosen
 
 
-def build_mock_exam(band: str, paper: str, target_marks: int, skills: list, difficulty: str,
-                    language_marks: int, seed: int) -> dict:
-    """Builds a mock exam from the question banks and returns blocks plus summary numbers."""
+def _exam_pool(data: dict, band: str, genres: list, subgenres, include_practice: bool) -> list:
+    """Texts a mock exam can use: the exam texts, plus (if asked) the reading practice passages."""
+    pool = [t for t in data["exams"].get(band, []) if t["genre"] in genres]
+    if include_practice:
+        for (skill, b), sets in data["practice"].items():
+            if b == band and skill in READING_SKILLS:
+                pool += [t for t in sets if t["genre"] in genres]
+    if subgenres:
+        pool = [t for t in pool if t["subgenre"] in subgenres]
+    return pool
+
+
+def build_mock_exam(data: dict, band: str, paper: str, target_marks: int, skills: list, difficulty: str,
+                    language_marks: int, seed: int, subgenres=(), include_practice: bool = False) -> dict:
+    """Builds a mock exam from the texts and questions in the database and returns blocks plus summary numbers."""
     rng = random.Random(seed)
     desired = DIFFICULTY[difficulty]
     reading_skills = [s for s in skills if s in READING_SKILLS]
@@ -353,24 +392,34 @@ def build_mock_exam(band: str, paper: str, target_marks: int, skills: list, diff
     wanted_genres = PAPERS[paper]
     groups = [("Paper 1: Non-fiction", ["non-fiction"]), ("Paper 2: Fiction", ["fiction", "playscript"])]
     groups = [g for g in groups if set(g[1]) & set(wanted_genres)]
-    per_group = reading_budget // len(groups) if groups else 0
+    pools = {}
+    for name, genres in groups:
+        pool = _exam_pool(data, band, genres, subgenres, include_practice)
+        rng.shuffle(pool)
+        if reading_skills and any(q["skill"] in reading_skills for t in pool for q in t["qs"]):
+            pools[name] = pool
+    # share the marks between the papers that actually have texts, so a one-paper choice still fills the exam
+    per_group = reading_budget // len(pools) if pools else 0
 
     for name, genres in groups:
-        texts = [t for t in EXAM_TEXTS[band] if t["genre"] in genres]
+        texts = pools.get(name)
+        if not texts:
+            continue
         cands = [(ti, q) for ti, t in enumerate(texts) for q in t["qs"] if q["skill"] in reading_skills]
-        picked = _pick_questions(cands, per_group, desired, rng) if reading_skills else []
+        picked = _pick_questions(cands, per_group, desired, rng)
         blocks = []
         for ti, t in enumerate(texts):
             qs = [q for (i, q) in picked if i == ti]
             if qs:
-                blocks.append({"title": t["title"], "genre": t["genre"], "text": t["text"], "qs": qs})
-        if blocks:
-            for k, b in enumerate(blocks):
-                b["heading"] = (f"{name}: Text {chr(65 + k)}" if len(groups) > 1 else f"Text {chr(65 + k)}")
-            sections.extend(blocks)
+                tag = GENRE_LABEL[t["genre"]] + ("" if t["subgenre"] == GENRE_LABEL[t["genre"]] else f" · {t['subgenre']}")
+                blocks.append({"title": t["title"], "genre": t["genre"], "subgenre": t["subgenre"], "tag": tag,
+                               "text": t["text"], "qs": qs})
+        for k, b in enumerate(blocks):
+            b["heading"] = (f"{name}: Text {chr(65 + k)}" if len(pools) > 1 else f"Text {chr(65 + k)}")
+        sections.extend(blocks)
 
     if language_marks and language_skills:
-        sets = [s for sk in language_skills for s in PRACTICE.get((sk, band), [])]
+        sets = [s for sk in language_skills for s in data["practice"].get((sk, band), [])]
         rng.shuffle(sets)
         cands = [(si, q) for si, s in enumerate(sets) for q in s["qs"]]
         picked = _pick_questions(cands, language_marks, desired, rng)
@@ -388,14 +437,28 @@ def build_mock_exam(band: str, paper: str, target_marks: int, skills: list, diff
     count = sum(len(b["qs"]) for b in sections)
     minutes = max(10, int(round(total * 0.9 / 5.0) * 5))
     used = sorted({q["skill"] for b in sections for q in b["qs"]})
+    types = sorted({b["subgenre"] for b in sections if b.get("subgenre")})
     return {"blocks": sections, "total": total, "count": count, "minutes": minutes, "skills": used,
-            "requested": target_marks, "band": band, "paper": paper, "seed": seed}
+            "requested": target_marks, "band": band, "paper": paper, "text_types": types}
+
+
+def skill_summary(spec: dict) -> list:
+    """For the mark scheme and the on-screen result: each skill with its question numbers and marks, in skill order."""
+    rows, number = {}, 0
+    for block in spec["blocks"]:
+        for q in block["qs"]:
+            number += 1
+            r = rows.setdefault(q["skill"], {"skill": q["skill"], "qs": [], "marks": 0})
+            r["qs"].append(number)
+            r["marks"] += q["marks"]
+    order = {s["id"]: n for n, s in enumerate(SKILLS)}
+    return sorted(rows.values(), key=lambda r: order[r["skill"]])
 
 
 def _safe_pdf_text(text: str) -> str:
     replacements = {
         "\u2014": "-", "\u2013": "-", "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
-        "\u2026": "...", "\u2022": "-", "\u2192": "->",
+        "\u2026": "...", "\u2022": "-", "\u2192": "->", "\u00b7": "-",
     }
     for src, dst in replacements.items():
         text = text.replace(src, dst)
@@ -414,6 +477,8 @@ def _build_mock_pdf(spec: dict, title: str, include_key: bool) -> bytes:
     stage_label = "Lower Primary" if spec["band"] == "lower" else "Upper Primary"
     line(title, 16, "B", 9)
     line(f"{stage_label}  |  {spec['paper']}", 11)
+    if spec.get("text_types"):
+        line("Text types: " + ", ".join(spec["text_types"]), 10)
     line(f"Time allowed: {spec['minutes']} minutes    Total marks: {spec['total']}", 11)
     line("Name: ___________________________    Date: _______________", 11)
     line("Answer all the questions. Read each text carefully before you answer.", 10, "I")
@@ -451,26 +516,67 @@ def _build_mock_pdf(spec: dict, title: str, include_key: bool) -> bytes:
 
     if include_key:
         pdf.add_page()
-        line("Answer key and marking guide", 15, "B", 9)
+        line("Mark scheme", 15, "B", 9)
+        line("Each question is tagged with the skill it tests. Write the marks for each question, then use the "
+             "skill tracker at the end to see where marks were lost.", 9, "I", 5)
+        pdf.ln(2)
         number = 0
         for block in spec["blocks"]:
             for q in block["qs"]:
                 number += 1
-                line(f"{number}. [{q['marks']}]  {_model_answer(q)}", 10, "", 6)
+                s = SKILL_BY_ID[q["skill"]]
+                line(f"{number}. [{s['code']}] {s['name'].split(':')[0]}   ({q['marks']} mark{'s' if q['marks'] != 1 else ''})",
+                     10, "B", 6)
+                line("    Answer: " + _model_answer(q), 10, "", 5.5)
                 if q["kind"] == "short" and q["acc"]:
                     line("    Accept answers such as: " + ", ".join(q["acc"]), 9, "I", 5)
+                line(f"    Marks awarded: ____ / {q['marks']}", 9, "", 5.5)
+                pdf.ln(1)
+
+        pdf.add_page()
+        line("Skill tracker: finding the weak spots", 15, "B", 9)
+        line("Add up the marks scored for each skill and write the percentage. Under 60%: work on this skill first. "
+             "60-79%: keep practising. 80% or more: secure. The skills are in the app under Reading > Skill Practice.",
+             9, "I", 5)
+        pdf.ln(2)
+        widths = (16, 66, 32, 20, 22, 20)
+        pdf.set_font("Helvetica", "B", 9)
+        for w, label in zip(widths, ("Code", "Skill", "Questions", "Available", "Scored", "%")):
+            pdf.cell(w, 7, label, border=1, new_x="RIGHT", new_y="TOP")
+        pdf.ln(7)
+        band = spec["band"]
+        for row in skill_summary(spec):
+            s = SKILL_BY_ID[row["skill"]]
+            qs = ", ".join(map(str, row["qs"]))
+            cells = (s["code"], s["name"].split(":")[0], qs if len(qs) <= 20 else qs[:17] + "...", str(row["marks"]), "", "")
+            pdf.set_font("Helvetica", "", 9)
+            for w, c in zip(widths, cells):
+                pdf.cell(w, 7, _safe_pdf_text(c), border=1, new_x="RIGHT", new_y="TOP")
+            pdf.ln(7)
+            line("    To improve: " + s["tips"][band][0], 8, "I", 4)
+        pdf.ln(2)
+        line("Total available: " + str(spec["total"]) + "     Total scored: ______", 10, "B", 6)
 
     out = pdf.output()
     return bytes(out) if isinstance(out, (bytes, bytearray)) else out.encode("latin-1")
 
 
-def _render_mock_exams(band: str, stage_label: str, hooks=None) -> None:
+def _render_mock_exams(data: dict, band: str, stage_label: str) -> None:
     st.subheader("Mock Exams")
-    st.caption("Set the exam up, build it, then take it on screen or download it as a printable PDF.")
+    st.caption("Set the exam up, build it, then take it on screen or download it as a printable PDF with a mark scheme.")
 
     c1, c2 = st.columns(2)
     with c1:
-        paper = st.selectbox("Paper", list(PAPERS), key=f"mock_paper_{band}")
+        paper = st.selectbox("Paper (genre)", list(PAPERS), key=f"mock_paper_{band}")
+        include_practice = st.checkbox(
+            "Also use the short practice passages", key=f"mock_incl_{band}",
+            help="Adds the shorter practice texts to the pool, which gives more text types to choose from.")
+        pool_all = _exam_pool(data, band, PAPERS[paper], (), include_practice)
+        counts = Counter(t["subgenre"] for t in pool_all)
+        subgenres = st.multiselect(
+            "Text types (leave empty for any)", sorted(counts), format_func=lambda s: f"{s} ({counts[s]})",
+            key=f"mock_sub_{band}_{_slug(paper)}_{int(include_practice)}",
+            help="The number is how many texts of that type are available.")
         target = st.slider("Total marks", 10, 50, 30, step=5, key=f"mock_marks_{band}",
                            help="The question bank may hold fewer matching marks than you ask for.")
         difficulty = st.select_slider("Difficulty", list(DIFFICULTY), value="Balanced", key=f"mock_diff_{band}")
@@ -486,21 +592,23 @@ def _render_mock_exams(band: str, stage_label: str, hooks=None) -> None:
         else:
             skills = st.multiselect("Choose skills", [s["id"] for s in SKILLS],
                                     default=[s["id"] for s in SKILLS],
-                                    format_func=lambda i: f"{SKILL_BY_ID[i]['icon']} {SKILL_BY_ID[i]['name']}",
+                                    format_func=lambda i: f"{SKILL_BY_ID[i]['icon']} {SKILL_BY_ID[i]['name']} ({SKILL_BY_ID[i]['code']})",
                                     key=f"mock_pick_{band}")
         lang_marks = st.slider("Marks for the Language Section", 0, 15, 10, step=5, key=f"mock_lang_{band}",
                                help="Grammar, punctuation, vocabulary and sentence questions.")
         seed = st.number_input("Version number", 1, 999, 1, key=f"mock_seed_{band}",
                                help="Change this to get a different mix of questions.")
     title = st.text_input("Exam title", value=f"{stage_label} Reading Mock Exam", key=f"mock_title_{band}")
-    include_key = st.checkbox("Include the answer key in the PDF", value=True, key=f"mock_key_{band}")
+    include_key = st.checkbox("Include the mark scheme in the PDF (answers, skill codes and a weak-spot tracker)",
+                              value=True, key=f"mock_key_{band}")
 
     state_key = f"reading_mock_{band}"
     if st.button("Build mock exam", type="primary", key=f"mock_build_{band}"):
         if not skills:
             st.warning("Choose at least one skill.")
         else:
-            st.session_state[state_key] = build_mock_exam(band, paper, target, skills, difficulty, lang_marks, int(seed))
+            st.session_state[state_key] = build_mock_exam(
+                data, band, paper, target, skills, difficulty, lang_marks, int(seed), tuple(subgenres), include_practice)
             st.session_state[f"{state_key}_n"] = st.session_state.get(f"{state_key}_n", 0) + 1
             st.session_state.pop(f"mock_{band}_checked", None)
 
@@ -508,7 +616,8 @@ def _render_mock_exams(band: str, stage_label: str, hooks=None) -> None:
     if not spec:
         return
     if not spec["blocks"]:
-        st.warning("No questions match those choices. Try more skills or a different paper.")
+        st.warning("No questions match those choices. Try more skills, another paper or text type, "
+                   "or tick the practice passages.")
         return
 
     st.markdown(
@@ -518,9 +627,13 @@ def _render_mock_exams(band: str, stage_label: str, hooks=None) -> None:
     if spec["total"] < spec["requested"]:
         st.caption(
             f"This exam has {spec['total']} marks, fewer than the {spec['requested']} you asked for, because that is all the "
-            "question bank holds for these choices. Add more texts to EXAM_TEXTS in reading_content.py to raise it."
+            "texts for these choices hold. Choose more text types, tick the practice passages, or add more exam texts "
+            "to the reading_texts table."
         )
-    st.caption("Skills covered: " + ", ".join(SKILL_BY_ID[s]["name"] for s in spec["skills"]))
+    if spec.get("text_types"):
+        st.caption("Text types: " + ", ".join(spec["text_types"]))
+    st.caption("Skills covered: " + ", ".join(f"{SKILL_BY_ID[s]['name'].split(':')[0]} ({SKILL_BY_ID[s]['code']})"
+                                              for s in spec["skills"]))
 
     if FPDF_AVAILABLE:
         pdf_bytes = _build_mock_pdf(spec, title.strip() or "Reading Mock Exam", include_key)
@@ -531,29 +644,34 @@ def _render_mock_exams(band: str, stage_label: str, hooks=None) -> None:
 
     st.markdown("---")
     st.markdown(f"## {title.strip() or 'Reading Mock Exam'}")
-    mock_title = f"Mock exam: {spec['paper']} v{spec.get('seed', '')} ({spec['total']} marks, {stage_label})"
     _run_quiz(spec["blocks"], prefix=f"mock_{band}_{st.session_state.get(state_key + '_n', 0)}",
-              state_prefix=f"mock_{band}", button_label="Mark my exam",
-              on_checked=lambda e, t: _pay_for_attempt(hooks, mock_title, "mock_exam", e, t))
+              state_prefix=f"mock_{band}", button_label="Mark my exam", band=band, show_codes=True, breakdown=True)
 
 
 # ------------------------------------------------------------------
 # Entry point (called from app.py)
 # ------------------------------------------------------------------
-def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=None, award_xp=None, log=None) -> None:
-    """Renders the Reading section with two subsections: Skill Practice and Mock Exams.
+def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=None) -> None:
+    """Renders the Reading section with two views: Skill Practice and Mock Exams.
 
+    The texts and questions come from the reading_texts and reading_questions tables (see reading_data.py).
     taxonomy_path is kept so existing calls in app.py keep working; it is no longer used.
     bubble: optional function from app.py that shows Inky's speech bubble.
-    award_xp, log: the app's functions for paying XP and saving the activity to the student's account.
     """
-    hooks = {"award_xp": award_xp, "log": log}
     intro = "Practise one reading skill at a time, or build a mock exam to test them all."
     if bubble:
         bubble(intro)
     else:
         st.info(intro)
     st.markdown("## 📖 Reading")
+
+    data = load_reading()
+    if data["problems"] and _teacher_debug():
+        with st.expander(f"Teacher note: {len(data['problems'])} reading row(s) were skipped (source: {data['source']})"):
+            st.write("\n".join(f"- {p}" for p in data["problems"][:60]))
+    if not data["practice"] and not any(data["exams"].values()):
+        st.info("The reading texts are not set up yet. Come back soon!")
+        return
 
     # start on the student's own stage; they can still switch
     age = str(st.session_state.get("age_band", "")).lower()
@@ -563,12 +681,14 @@ def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=
             "Lower Primary" if age.startswith("lower") else "Upper Primary"
         )
     st.session_state.setdefault("reading_section_stage", "Upper Primary")
+    st.session_state.setdefault("reading_view", VIEW_SKILL)
 
     stage_label = st.radio("Stage", list(STAGE_MAP.keys()), horizontal=True, key="reading_section_stage")
     band = STAGE_MAP[stage_label]
 
-    tab_skill, tab_mock = st.tabs(["🎯 Skill Practice", "📝 Mock Exams"])
-    with tab_skill:
-        _render_skill_practice(band, stage_label, hooks)
-    with tab_mock:
-        _render_mock_exams(band, stage_label, hooks)
+    view = st.radio("Reading view", [VIEW_SKILL, VIEW_MOCK], horizontal=True, key="reading_view",
+                    label_visibility="collapsed")
+    if view == VIEW_SKILL:
+        _render_skill_practice(data, band, stage_label)
+    else:
+        _render_mock_exams(data, band, stage_label)
