@@ -1,7 +1,6 @@
 import html
 import random
 import re
-from collections import Counter
 
 import streamlit as st
 
@@ -579,9 +578,8 @@ def _render_mock_exams(data: dict, band: str, stage_label: str) -> None:
     c1, c2 = st.columns(2)
     with c1:
         paper = st.selectbox("Paper (genre)", list(PAPERS), key=f"mock_paper_{band}")
-        counts = Counter(t["subgenre"] for t in _exam_pool(data, band, PAPERS[paper], (), True))
-        subgenres = st.multiselect("Text types (leave empty for any)", sorted(counts),
-                                   key=f"mock_sub_{band}_{_slug(paper)}")
+        genre_text = st.text_input("Type a genre (leave empty for any)", max_chars=60, key=f"mock_genre_{band}",
+                                   placeholder="e.g. mystery, fairy tale, newspaper report").strip()
         target = st.slider("Total marks", 10, 50, 30, step=5, key=f"mock_marks_{band}")
         difficulty = st.select_slider("Difficulty", list(DIFFICULTY), value="Balanced", key=f"mock_diff_{band}")
     with c2:
@@ -613,11 +611,13 @@ def _render_mock_exams(data: dict, band: str, stage_label: str) -> None:
             try:
                 with st.spinner("Writing a new exam. This can take a minute or two..."):
                     spec = generate_ai_exam(band, paper, PAPERS[paper], target, skills, difficulty, lang_marks,
-                                            tuple(subgenres))
+                                            (genre_text,) if genre_text else ())
             except Exception as exc:
                 print(f"[inky] reading: AI mock exam failed: {exc}")
+                saved = {t["subgenre"] for t in _exam_pool(data, band, PAPERS[paper], (), True)}
+                matching = tuple(g for g in saved if g.lower() == genre_text.lower())
                 spec = build_mock_exam(data, band, paper, target, skills, difficulty, lang_marks, build_n,
-                                       tuple(subgenres), True)
+                                       matching, True)
                 spec["ai_error"] = str(exc)
             st.session_state[state_key] = spec
             st.session_state[f"{state_key}_n"] = build_n
