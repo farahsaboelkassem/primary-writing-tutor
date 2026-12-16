@@ -677,9 +677,16 @@ def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=
     st.markdown("## 📖 Reading")
 
     data = load_reading()
-    if data["problems"] and _teacher_debug():
-        with st.expander(f"Teacher note: {len(data['problems'])} reading row(s) were skipped (source: {data['source']})"):
-            st.write("\n".join(f"- {p}" for p in data["problems"][:60]))
+    if _teacher_debug():
+        with st.expander(f"Teacher note: reading content loaded from the {data['source']}"):
+            st.write(f"Practice sets found: {sum(len(v) for v in data['practice'].values())} "
+                     f"for {len(data['practice'])} skill/stage combinations. "
+                     f"Exam texts: lower {len(data['exams']['lower'])}, upper {len(data['exams']['upper'])}.")
+            st.write(f"Skill ids the app knows: {', '.join(SKILL_BY_ID)}")
+            st.write(f"Skill ids with practice texts: {', '.join(sorted({k[0] for k in data['practice']})) or 'none'}")
+            if data["problems"]:
+                st.write(f"{len(data['problems'])} row(s) were skipped:")
+                st.write("\n".join(f"- {x}" for x in data["problems"][:60]))
     if not data["practice"] and not any(data["exams"].values()):
         st.info("The reading texts are not set up yet. Come back soon!")
         return
