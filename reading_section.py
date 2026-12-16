@@ -1,6 +1,7 @@
 import html
 import random
 import re
+import time
 
 import streamlit as st
 
@@ -331,21 +332,38 @@ def _render_skill_practice(data: dict, band: str, stage_label: str) -> None:
     if not sets:
         st.info("No practice readings for this skill and stage yet.")
         return
-    if len(sets) > 1:
-        idx = st.radio("Reading", range(len(sets)), format_func=lambda i: sets[i]["title"], horizontal=True,
-                       key=f"rd_set_{skill_id}_{band}")
-    else:
-        idx = 0
-    chosen = sets[idx]
+    solved = st.session_state.setdefault("reading_solved", {})      # text id -> when it was last finished
+    current = st.session_state.setdefault("reading_current", {})    # (skill, stage) -> the text being shown
+    ids = {t["id"]: t for t in sets}
+    if current.get((skill_id, band)) not in ids:
+        unsolved = [t for t in sets if t["id"] not in solved]
+        # a random reading they have not done; once all are done, the one finished longest ago
+        pick = random.choice(unsolved) if unsolved else min(sets, key=lambda t: solved[t["id"]])
+        current[(skill_id, band)] = pick["id"]
+    chosen = ids[current[(skill_id, band)]]
+    progress_line = st.empty()
 
+    state_prefix = f"pr_{chosen['id']}"
     blocks = [{"title": chosen["title"], "genre": chosen["genre"], "text": chosen["text"], "qs": chosen["qs"]}]
     earned, total, checked = _run_quiz(
-        blocks, prefix=f"pr_{chosen['id']}", state_prefix=f"pr_{chosen['id']}", button_label="Check my answers"
+        blocks, prefix=state_prefix, state_prefix=state_prefix, button_label="Check my answers"
     )
+    progress_line.caption(f"Readings finished for this skill: {sum(1 for t in sets if t['id'] in solved)} of {len(sets)}")
     if checked and total:
+        ver = st.session_state.get(f"{state_prefix}_ver", 0)
+        marked = st.session_state.setdefault("reading_marked", {})
+        if marked.get(chosen["id"]) != ver:  # count each finished attempt once
+            marked[chosen["id"]] = ver
+            solved[chosen["id"]] = time.time()
         scores = st.session_state.setdefault("reading_best", {})
         pct = round(100 * earned / total)
         scores[(skill_id, band)] = max(pct, scores.get((skill_id, band), 0))
+        progress_line.caption(f"Readings finished for this skill: {sum(1 for t in sets if t['id'] in solved)} of {len(sets)}")
+        if st.button("Try a new reading", key=f"{state_prefix}_next", type="primary"):
+            st.session_state[f"{state_prefix}_ver"] = ver + 1
+            st.session_state[f"{state_prefix}_checked"] = False
+            current.pop((skill_id, band), None)
+            st.rerun()
 
 
 # ------------------------------------------------------------------
