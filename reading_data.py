@@ -49,6 +49,25 @@ def _json(value, default):
         return default
 
 
+def _answer_text(raw, opts=None):
+    """A text answer from either column type. A jsonb column hands back plain text (B), a text column holds
+    JSON text ("B"). Both must work, so the options are used to pick the right reading."""
+    if raw is None or isinstance(raw, (list, dict)):
+        return None
+    candidates = [str(raw).strip()]
+    try:
+        decoded = json.loads(str(raw)) if isinstance(raw, str) else raw
+    except Exception:
+        decoded = None
+    if decoded is not None and not isinstance(decoded, (list, dict)):
+        candidates.insert(0 if isinstance(decoded, str) else 1, str(decoded).strip())
+        if isinstance(decoded, bool):
+            candidates.append(json.dumps(decoded))
+    if opts is None:
+        return candidates[0] or None
+    return next((c for c in candidates if c in opts), None)
+
+
 def _fetch_all(client, table):
     rows, start = [], 0
     while True:
@@ -93,10 +112,13 @@ def _build_question(row):
     if not text:
         return None, "empty question"
     opts, ans = _json(row.get("options"), []), _json(row.get("answer"), None)
-    acc = [str(a) for a in _json(row.get("accept_keywords"), []) if str(a).strip()]
+    opts = opts if isinstance(opts, list) else []
+    acc = _json(row.get("accept_keywords"), [])
+    acc = [str(a) for a in (acc if isinstance(acc, list) else []) if str(a).strip()]
     if kind == "mcq":
         opts = [str(o) for o in opts]
-        if not isinstance(ans, str) or ans not in opts or len(opts) < 2:
+        ans = _answer_text(row.get("answer"), opts)
+        if ans is None or len(opts) < 2:
             return None, "mcq needs 2+ options and an answer that is one of them"
     elif kind == "multi":
         opts = [str(o) for o in opts]
@@ -116,7 +138,7 @@ def _build_question(row):
             return None, "match answer must pick a right-hand item for each left-hand item"
         opts, ans = [left, right], [str(a) for a in ans]
     else:  # short
-        opts, ans = [], str(ans or "").strip()
+        opts, ans = [], (_answer_text(row.get("answer")) or "")
         if not ans:
             return None, "short needs a model answer"
     return {
