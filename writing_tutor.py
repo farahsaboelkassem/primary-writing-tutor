@@ -354,10 +354,15 @@ STAGE6_CODES = {
 # Genres, Subgenres, Blocks & Writing Frameworks
 # ------------------------------------------------------------------
 NON_FICTION_SUBGENRES = {
-    "I. Informational": ("Instructional Writing", "Non-chronological Report", "Explanatory"),
-    "II. Recount": ("News Report", "Diary", "Friendly Letter", "Formal Letter",
-                    "Personal Recount", "Biography/Autobiography"),
-    "III. Discursive": ("Persuasive Writing", "Discussion (Balanced Argument)", "Opinion Piece"),
+    "Skills": (
+        "PEEL Paragraphs", "DAFOREST Persuasion", "Paragraph Sandwich", "5Ws and H",
+        "Headlines and Subheadings", "Instruction Language", "Formal and Informal Tone",
+    ),
+    "Genres": (
+        "News Report", "Non-chronological Report", "Persuasive Writing", "Instructional Writing",
+        "Explanatory", "Discussion (Balanced Argument)", "Opinion Piece", "Personal Recount",
+        "Biography/Autobiography", "Diary", "Friendly Letter", "Formal Letter",
+    ),
 }
 
 FICTION_STYLES = {
@@ -4070,3 +4075,95 @@ def transcription_messages(images_b64):
         {"role": "system", "content": SAFETY_RULES},
         {"role": "user", "content": content},
     ]
+
+# ------------------------------------------------------------------
+# Non-fiction skills. Each block is:
+# (name, tip, question, lower example, upper example, checklist)
+# ------------------------------------------------------------------
+NON_FICTION_SKILLS = {
+    "PEEL Paragraphs": ("🧱", "Use in news reports: one clear paragraph about one part of the story.", (
+        ("Point", "State the main fact first.", "What happened?",
+         "The school garden has won a prize.", "A local school garden has scooped a top regional award.",
+         "I stated one clear point."),
+        ("Evidence", "Back it up with a fact, number or quote.", "How do we know?",
+         '"We grew 40 vegetables," said Omar.', 'Pupils harvested over 40 kilograms of vegetables, the judges confirmed.',
+         "I gave a fact, number or quote."),
+        ("Explain", "Say why it matters.", "Why is this important?",
+         "This shows the children worked hard.", "This achievement reflects months of dedicated teamwork.",
+         "I explained why it matters."),
+        ("Link", "Connect to the story or what happens next.", "What happens next?",
+         "Next, they will plant fruit.", "Buoyed by their success, pupils now plan to plant an orchard.",
+         "I linked to the story or the next paragraph."),
+    )),
+    "DAFOREST Persuasion": ("🌳", "Direct address, Alliteration, Facts, Opinions, Rhetorical questions, Emotive language, Statistics, Triples.", (
+        ("Grab the Reader", "Use direct address and a rhetorical question.", "How will you make your reader care?",
+         "Do you want a cleaner park?", "Have you ever stopped to wonder what your litter leaves behind?",
+         "I used 'you' and asked a rhetorical question."),
+        ("Prove It", "Use a fact, a statistic and an opinion.", "What will convince them?",
+         "Nine out of ten children want more bins. I think we need them.", "In our survey, 90% of pupils wanted more bins; clearly, action is overdue.",
+         "I used a fact or statistic and an opinion."),
+        ("Make Them Feel", "Use emotive words, alliteration and a triple.", "How should your reader feel?",
+         "Save our sad, soggy park. It is dirty, smelly and unsafe!", "Our precious, peaceful park is being choked, spoiled and forgotten.",
+         "I used emotive language, alliteration or a triple."),
+    )),
+    "Paragraph Sandwich": ("🥪", "Use in non-chronological reports: top bread, filling, bottom bread.", (
+        ("Top Bread (Topic Sentence)", "Say what the paragraph is about.", "What is this paragraph's subject?",
+         "Penguins eat seafood.", "Penguins rely on a diet drawn entirely from the sea.",
+         "My first sentence names the topic."),
+        ("Filling (Facts and Details)", "Add two or three facts on the same topic.", "What facts belong here?",
+         "They eat fish and krill. They catch food by diving.", "Their prey includes fish, krill and squid, which they catch during deep dives.",
+         "I added at least two facts about that topic."),
+        ("Bottom Bread (Closing Sentence)", "Round off the idea.", "How will you close the paragraph?",
+         "This is why penguins are great swimmers.", "Consequently, strong swimming skills are essential to their survival.",
+         "My last sentence sums up the paragraph."),
+    )),
+    "5Ws and H": ("❓", "Answer Who, What, Where, When, Why and How.", (
+        ("The Lead", "Cover who, what, where and when.", "Who did what, where and when?",
+         "On Monday, Class 4 found a tortoise in the playground.", "Startled pupils at Hill School discovered a tortoise in their playground on Monday.",
+         "I answered who, what, where and when."),
+        ("The Details", "Add why and how.", "Why and how did it happen?",
+         "It got in through a gap in the fence.", "It is believed to have wandered in through a broken fence in search of food.",
+         "I explained why and how."),
+    )),
+    "Headlines and Subheadings": ("🗞️", "Short titles that tell the reader what comes next.", (
+        ("Headline", "Make it short and catchy; try alliteration.", "What is the big news?",
+         "Tortoise Takes a Trip!", "Runaway Reptile Surprises School",
+         "My headline is short and catchy."),
+        ("Subheadings", "Label each section clearly.", "What is each section about?",
+         "Food / Home / Babies", "Diet and Hunting / Natural Habitat / Life Cycle",
+         "Each subheading matches its section."),
+    )),
+    "Instruction Language": ("🪜", "Time connectives and imperative (bossy) verbs.", (
+        ("Bossy Verbs", "Start each step with an imperative verb.", "What must the reader do?",
+         "Cut the bread. Spread the butter.", "Carefully slice the bread, then spread the butter evenly.",
+         "Each step has an imperative verb."),
+        ("Time Connectives", "Show the order of the steps.", "What comes first, next and last?",
+         "First, wash your hands. Next, get a plate.", "To begin, wash your hands thoroughly. After that, gather your equipment.",
+         "I used words that show the order."),
+    )),
+    "Formal and Informal Tone": ("🎩", "Choose words that suit your reader.", (
+        ("Informal", "Write as you would to a friend.", "How would you tell a friend?",
+         "Hi Sam! Guess what? We're going camping!", "You'll never believe it, but we're finally off camping!",
+         "I sounded friendly and used contractions."),
+        ("Formal", "Use polite, full forms.", "How would you tell a head teacher?",
+         "Dear Mrs Ali, I am writing to ask about the trip.", "I am writing to enquire whether the proposed trip might be reconsidered.",
+         "I used polite words and no contractions."),
+    )),
+}
+
+for _name, (_icon, _note, _blocks) in NON_FICTION_SKILLS.items():
+    _labels = tuple(f"Block {i}: {blk[0]}" for i, blk in enumerate(_blocks, 1))
+    SUBGENRE_KEY[_name] = (_name, "Non-Fiction")
+    SUBGENRE_ICONS[_name] = _icon
+    BLOCKS_BY_SUBGENRE[_name] = _labels
+    GENRE_PROMPT_NOTES[_name] = f"Focused non-fiction skill drill. {_note}"
+    _features = (_note,) + tuple(f"{blk[0]}: {blk[1]}" for blk in _blocks)
+    GENRE_FEATURES[_name] = {"lower": _features, "upper": _features}
+    BLOCK_CHECKLISTS[_name] = {
+        age: {label: (blk[5],) for label, blk in zip(_labels, _blocks)}
+        for age in ("lower", "upper")
+    }
+    GENRE_STEP_OVERRIDES[_name] = {
+        label: {"blueprint": blk[1], "question": blk[2], "lower": blk[3], "upper": blk[4]}
+        for label, blk in zip(_labels, _blocks)
+    }
