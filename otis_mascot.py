@@ -172,10 +172,12 @@ def render_otis_mascot(
 .st-key-otis_dock [data-testid="stPopover"] button {{
     display: flex; flex-direction: column; align-items: center; gap: 4px;
     width: 118px; min-height: 0; padding: 8px 8px 10px !important;
-    background: #fffdf7 !important; color: #4a43b0 !important;
-    border: 2px solid #6b63d9 !important; border-radius: 22px !important;
-    box-shadow: 0 10px 24px rgba(20,16,60,.28) !important;
+    background: transparent !important; color: #4a43b0 !important;
+    border: none !important; box-shadow: none !important;
 }}
+.st-key-otis_dock [data-testid="stPopover"] button p {{ text-shadow: 0 0 4px #fff, 0 0 4px #fff, 0 0 8px #fff; }}
+.st-key-otis_dock [data-testid="stPopover"] button [data-testid="stIconMaterial"],
+.st-key-otis_dock [data-testid="stPopover"] button svg {{ display: none !important; }}
 .st-key-otis_dock [data-testid="stPopover"] button::before {{
     content: {owl}; width: 76px; height: 100px; font-size: 3.6rem;
     background: {picture} center bottom / contain no-repeat;
