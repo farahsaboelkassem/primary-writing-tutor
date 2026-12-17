@@ -4167,3 +4167,80 @@ for _name, (_icon, _note, _blocks) in NON_FICTION_SKILLS.items():
         label: {"blueprint": blk[1], "question": blk[2], "lower": blk[3], "upper": blk[4]}
         for label, blk in zip(_labels, _blocks)
     }
+
+
+# ------------------------------------------------------------------
+# Problem & Conflict Starters: four problem archetypes (one tab each)
+# ------------------------------------------------------------------
+_PCS = "Problem & Conflict Starters"
+# (name, lower example, upper example, one prompt per fiction genre)
+PROBLEM_ARCHETYPES = (
+    ("Getting Lost",
+     "Soon, they reached the deep woods. Sam had butterflies in his tummy. He could not find the path because the fog was so thick.",
+     "Before long, they arrived at the heart of the forest. Maya's heart sank like a stone. Although she had followed the map carefully, the path had completely vanished.",
+     ("You follow a trail into a jungle and the path disappears.", "A magic door leaves you in a kingdom you do not know.",
+      "You lose your family in a busy market.", "A young rabbit wanders too far from the warren.",
+      "A sailor's ship drifts to an island of the gods.", "You take the wrong path to Grandmother's cottage.",
+      "Your space pod lands on the wrong planet.", "You are lost, and the only guide asks you to break a promise.")),
+    ("Losing Something Significant",
+     "At last, we got to the park. My heart sank. I could not play because my lucky ball was gone.",
+     "Eventually, they arrived at the station. A chill ran down Omar's spine. When he reached into his pocket, he realised that his grandfather's watch had disappeared.",
+     ("The treasure map vanishes halfway through your expedition.", "Your wand is gone on the day of the great spell test.",
+      "You lose your best friend's favourite book.", "A proud peacock loses the feather it loves to show off.",
+      "A hero's enchanted shield disappears before the battle.", "A princess drops her golden key down a well.",
+      "Your robot's memory chip goes missing.", "You find what you lost, but someone else now needs it more.")),
+    ("Being Chased or Trapped",
+     "Next, they got to the old shed. Lily shook like a leaf. The door would not open because it was stuck.",
+     "Moments later, they stumbled into the cave. Ali's blood ran cold. As the rocks tumbled behind him, the only way out was sealed.",
+     ("A rockslide traps you inside a cave.", "A dragon chases you into a tower.",
+      "You are stuck in a lift during a school trip.", "A fox chases a clever hen into a barn.",
+      "You are caught in a maze guarded by a strange beast.", "A witch locks you in her kitchen.",
+      "A faulty airlock seals you inside the space station.", "You can escape, but only if you leave something precious behind.")),
+    ("Being Singled Out (Outcast)",
+     "Then, I walked into the classroom. I wanted the floor to swallow me up. Nobody sat with me because I was new.",
+     "As soon as she stepped into the hall, every head turned. Zara felt like a fish out of water. Although she smiled, not one person moved to make room for her.",
+     ("The explorers leave you out because you are the youngest.", "You are the only child at wizard school without magic.",
+      "Everyone laughs at your packed lunch on your first day.", "A grey duckling is told it cannot join the pond.",
+      "A village blames a stranger for a broken harvest.", "A kind giant is turned away from the royal ball.",
+      "You are the only human aboard an alien ship.", "Your friends ask you to tease the new child or be left out too.")),
+)
+PROBLEM_GENRES = ("Adventure", "Fantasy", "Realistic Fiction", "Fables", "Myths and Legends",
+                  "Traditional Tales / Fairy Tales", "Science Fiction", "Texts with Dilemmas")
+
+
+def get_problem_prompt(block_name, turn):
+    """A new genre on every turn (turn = 0, 1, 2...) for the chosen problem tab."""
+    for index, (name, _, _, prompts) in enumerate(PROBLEM_ARCHETYPES):
+        if block_name.endswith(name):
+            pick = (turn + index * 2) % len(PROBLEM_GENRES)
+            return PROBLEM_GENRES[pick], prompts[pick]
+    return None
+
+
+_labels = tuple(f"Block {i}: {a[0]}" for i, a in enumerate(PROBLEM_ARCHETYPES, 1))
+_checks = (
+    "Transition and arrival: I used a time phrase and showed my character arriving.",
+    "Feeling: I showed how my character felt (with an idiom if I could).",
+    "Complex sentence: I told the problem using a word like because, although, when or as.",
+)
+BLOCKS_BY_SUBGENRE[_PCS] = _labels
+SKILL_FOCUS_CHECKLISTS[_PCS] = {age: {label: _checks for label in _labels} for age in ("lower", "upper")}
+GENRE_STEP_OVERRIDES[_PCS] = {
+    label: {"blueprint": f"Write one paragraph about **{a[0].lower()}**: transition and arrival, feeling, then a complex sentence with the problem.",
+            "question": "Where does your character arrive, how do they feel, and what goes wrong?",
+            "lower": a[1], "upper": a[2]}
+    for label, a in zip(_labels, PROBLEM_ARCHETYPES)
+}
+
+# Skills whose tabs are alternatives: show the intro above the tabs.
+CHOOSE_ONE_INTRO = "You can use **any one** of these methods. You do not need to use them all."
+SKILL_TAB_INTRO = {name: CHOOSE_ONE_INTRO for name in (
+    "Hooks and opening sentences", "Character Descriptions", "Scene Descriptions",
+    "Writing Dialogue", "Building Suspense & Tension", "Circular & Reflective Endings",
+    "Formal and Informal Tone",
+)}
+SKILL_TAB_INTRO[_PCS] = (
+    "When you're stuck, or aren't given a problem in the prompt, here are some problems you can write about. "
+    "You can change them to fit any genre:\n\n1. Getting lost\n2. Losing something significant\n"
+    "3. Being chased or trapped\n4. Being singled out (outcast)\n\nPractise **one problem at a time**."
+)
