@@ -1604,14 +1604,6 @@ with st.sidebar:
 
 st.markdown(universe_css_for(nav), unsafe_allow_html=True)
 
-# Otis sits in the bottom-right corner (outside the sidebar).
-render_otis_mascot(
-    current_nav=nav,
-    student_name=st.session_state.get("student_name", ""),
-    xp=int(st.session_state.get("xp", 0)),
-    last_marking=st.session_state.get("last_marking"),
-    nav_options=NAV_OPTIONS,
-)
 
 # ------------------------------------------------------------------
 # Hero Header
@@ -2368,6 +2360,15 @@ with xp_panel.container():
 
 with st.sidebar:
     saved_note()
+
+# Otis sits in the bottom-right corner (outside the sidebar).
+render_otis_mascot(
+    current_nav=nav,
+    student_name=st.session_state.get("student_name", ""),
+    xp=int(st.session_state.get("xp", 0)),
+    last_marking=st.session_state.get("last_marking"),
+    nav_options=NAV_OPTIONS,
+)
 
 # Save work in progress last, so it always reflects this run.
 autosave_state(profile["student_id"])

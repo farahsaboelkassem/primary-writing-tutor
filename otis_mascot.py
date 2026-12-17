@@ -8,7 +8,9 @@ import base64
 import os
 import random
 from pathlib import Path
+import re
 import streamlit as st
+from otis_tips import CHEAT_CODES, PAGE_TIPS
 
 
 # Mapping of visible button labels -> exact NAV_* values used in landing_page.py / app.py
@@ -117,11 +119,27 @@ def _load_mascot_data_uri(image_path: str) -> str:
 
 
 def _detect_section(current_nav: str) -> str:
-    nav_str = str(current_nav or "")
-    for key in SECTION_GUIDANCE:
-        if key.lower() in nav_str.lower():
+    nav_str = str(current_nav or "").lower()
+    for key in PAGE_TIPS:
+        if key.lower() in nav_str:
             return key
     return "Home"
+
+
+def _current_genre(section_key: str) -> str:
+    """The text type the child has picked on this page, or "" if none."""
+    ss = st.session_state
+    if section_key == "Marking Arena":
+        return ss.get("arena_subgenre", "")
+    if section_key != "Writing Dojo":
+        return ""
+    nf = ss.get("dojo_genre") == "Non-Fiction"
+    category = ss.get("dojo_nf_cat" if nf else "dojo_fic_cat", "")
+    prefix = "dojo_nf_type_" if nf else "dojo_fic_type_"
+    picked = ss.get(prefix + re.sub(r"[^a-zA-Z0-9]", "_", category), "")
+    if picked == "Biography/Autobiography":
+        picked = ss.get("dojo_bio", picked)
+    return f"{picked} {'' if nf else 'Story'}"
 
 
 def _pick_mood(section_key: str, xp: int, last_marking: dict | None) -> str:
@@ -152,11 +170,11 @@ def render_otis_mascot(
     """
     data_uri = _load_mascot_data_uri(image_path)
     section_key = _detect_section(current_nav)
-    guide = SECTION_GUIDANCE[section_key]
+    guide = SECTION_GUIDANCE.get(section_key, {"actions": []})
     mood = _pick_mood(section_key, xp, last_marking)
     name = student_name.strip() or "Young Writer"
 
-    headline, tip = guide["headline"], guide["tip"]
+    headline, tip = PAGE_TIPS[section_key]
     if last_marking and section_key == "Marking Arena":
         headline = f"Awesome effort, {name}!"
         tip = "Check your Two Stars and Next Steps, then pick a lesson or try another piece!"
@@ -201,6 +219,16 @@ def render_otis_mascot(
         with st.popover("Need help?"):
             st.markdown(f"**🦉 Otis: {headline}**")
             st.write(tip)
+            if section_key in ("Writing Dojo", "Marking Arena"):
+                genre = _current_genre(section_key).lower()
+                codes = list(CHEAT_CODES)
+                match = next((i for i, k in enumerate(codes) if k.lower() in genre), None)
+                choice = st.selectbox(
+                    "✨ Cheat codes", codes, index=match, placeholder="Pick a text type",
+                    key=f"otis_code_{match}", format_func=lambda k: "Description" if k == "Descri" else k,
+                )
+                if choice:
+                    st.markdown("\n".join(f"- {line}" for line in CHEAT_CODES[choice]))
             for i, (label, target) in enumerate(guide["actions"]):
                 for opt in nav_options or []:
                     if target.split(" ", 1)[-1].lower() in str(opt).lower():
