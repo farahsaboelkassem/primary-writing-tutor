@@ -2,7 +2,6 @@
 
 import base64
 import html
-import random
 from pathlib import Path
 import streamlit as st
 
@@ -84,6 +83,7 @@ SECTION_GUIDANCE = {
     },
 }
 
+
 @st.cache_data(show_spinner=False)
 def _load_mascot_data_uri(image_path: str) -> str:
     p = Path(image_path)
@@ -94,6 +94,7 @@ def _load_mascot_data_uri(image_path: str) -> str:
     b64 = base64.b64encode(p.read_bytes()).decode("ascii")
     return f"data:image/png;base64,{b64}"
 
+
 def _detect_section(current_nav: str) -> str:
     nav_str = str(current_nav or "")
     for key in SECTION_GUIDANCE:
@@ -101,12 +102,27 @@ def _detect_section(current_nav: str) -> str:
             return key
     return "Home"
 
+
 def _pick_mood(section_key: str, xp: int, last_marking: dict | None) -> str:
     if last_marking and section_key == "Marking Arena":
         return "celebrate"
     if xp >= 100 and section_key == "Progress & Badges":
         return "celebrate"
     return SECTION_GUIDANCE.get(section_key, {}).get("mood", "wave")
+
+
+def _resolve_target(target_nav: str, nav_options: list[str] | None) -> str:
+    if not nav_options:
+        return target_nav
+    for opt in nav_options:
+        if str(opt).strip() == target_nav:
+            return str(opt)
+    tail = target_nav.split(" ", 1)[-1].lower()
+    for opt in nav_options:
+        if tail in str(opt).lower():
+            return str(opt)
+    return target_nav
+
 
 def render_otis_mascot(
     current_nav: str = "",
@@ -116,6 +132,9 @@ def render_otis_mascot(
     image_path: str = "otis_mascot.png",
     nav_options: list[str] | None = None,
 ):
+    """Render Otis in the bottom-right corner with animations and native Streamlit navigation."""
+    st.session_state.setdefault("otis_open", False)
+
     data_uri = _load_mascot_data_uri(image_path)
     section_key = _detect_section(current_nav)
     guide = SECTION_GUIDANCE.get(section_key, SECTION_GUIDANCE["Home"])
@@ -128,145 +147,98 @@ def render_otis_mascot(
     if last_marking and section_key == "Marking Arena":
         headline = f"Awesome effort, {clean_name}!"
         tip = "Check your Two Stars and Next Steps above, then pick a lesson below or try another piece!"
-    elif xp > 0 and random.random() < 0.25:
+    elif xp > 0:
         tip = f"You have {xp} XP so far, {clean_name}! " + tip
 
-    buttons_html = "".join(
-        f'<button type="button" class="otis-action-btn" data-nav="{html.escape(target)}">{html.escape(label)}</button>'
-        for label, target in guide["actions"]
-    )
-
-    mascot_visual = (
-        f'<img src="{data_uri}" alt="Otis the Owl" class="otis-sprite" />'
+    mascot_img = (
+        f'<img src="{data_uri}" alt="Otis the Owl" class="otis-fixed-img otis-anim-{mood}" />'
         if data_uri
-        else '<span class="otis-emoji-fallback">🦉</span>'
+        else f'<div class="otis-fixed-img otis-anim-{mood}" style="font-size:3.5rem;line-height:84px;text-align:center;">🦉</div>'
     )
 
-    st.html(
+    # Fixed bottom-right visual mascot (pure CSS animation—no JS required)
+    st.markdown(
         f"""
         <style>
-          #otis-dock {{
+          #otis-visual-badge {{
             position: fixed;
-            bottom: 20px;
+            bottom: 18px;
             right: 22px;
-            z-index: 2147483000;
-            font-family: 'Nunito', system-ui, sans-serif;
+            z-index: 999998;
+            pointer-events: none;
             display: flex;
             flex-direction: column;
             align-items: flex-end;
-            pointer-events: none;
+            gap: 6px;
           }}
-          #otis-nudge {{
-            pointer-events: auto;
+          #otis-visual-pill {{
             background: #fffdf7;
             color: #2b2a4a;
             border: 2px solid var(--accent, #6b63d9);
-            border-radius: 16px 16px 4px 16px;
-            padding: 7px 12px;
-            margin-bottom: 8px;
-            font-size: 0.85rem;
+            border-radius: 14px 14px 4px 14px;
+            padding: 5px 10px;
+            font-size: 0.8rem;
             font-weight: 800;
-            box-shadow: 0 8px 20px rgba(20, 16, 60, 0.22);
-            cursor: pointer;
-            max-width: 220px;
+            box-shadow: 0 6px 16px rgba(20, 16, 60, 0.22);
           }}
-          #otis-dock.otis-open #otis-nudge {{ display: none; }}
-          #otis-card {{
-            pointer-events: auto;
-            width: 295px;
-            background: #fffdf8;
-            border: 2px solid var(--accent, #6b63d9);
-            border-radius: 22px;
-            padding: 15px 16px;
-            margin-bottom: 10px;
-            box-shadow: 0 18px 40px rgba(15, 12, 50, 0.28);
-            display: none;
+          .otis-fixed-img {{
+            width: 84px;
+            height: 88px;
+            object-fit: contain;
+            filter: drop-shadow(0 8px 14px rgba(18, 14, 58, 0.32));
+            transform-origin: bottom center;
           }}
-          #otis-dock.otis-open #otis-card {{ display: block; }}
-          .otis-card-header {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }}
-          .otis-card-title {{ font-family: 'Baloo 2', cursive; font-weight: 800; font-size: 1.05rem; color: var(--accent-dark, #4a43b0); }}
-          .otis-close-btn {{ background: var(--accent-soft, #eeecff); border: none; color: var(--accent-dark, #4a43b0); width: 26px; height: 26px; border-radius: 50%; font-weight: 800; cursor: pointer; }}
-          .otis-card-tip {{ font-size: 0.92rem; line-height: 1.45; color: #2b2a4a; margin: 0 0 10px 0; }}
-          .otis-actions {{ display: flex; flex-direction: column; gap: 6px; }}
-          .otis-action-btn {{
-            width: 100%; text-align: left; background: var(--accent-soft, #eeecff); color: var(--accent-dark, #4a43b0);
-            border: 1.5px solid transparent; border-radius: 12px; padding: 8px 11px;
-            font-family: 'Baloo 2', cursive; font-weight: 700; font-size: 0.94rem; cursor: pointer;
+          .otis-anim-wave, .otis-anim-curious {{
+            animation: otisBob 3.2s ease-in-out infinite;
           }}
-          .otis-action-btn:hover {{ background: var(--accent, #6b63d9); color: #ffffff; }}
-          #otis-avatar-btn {{
-            pointer-events: auto; position: relative; width: 92px; height: 98px;
-            border: none; background: transparent; padding: 0; cursor: pointer;
-            filter: drop-shadow(0 10px 16px rgba(18, 14, 58, 0.32));
+          .otis-anim-bounce {{
+            animation: otisHop 2.4s ease-in-out infinite;
           }}
-          .otis-sprite {{ width: 100%; height: 100%; object-fit: contain; display: block; transform-origin: bottom center; }}
-          .otis-emoji-fallback {{ font-size: 4rem; line-height: 1; }}
-          .otis-mood-wave .otis-sprite, .otis-mood-curious .otis-sprite {{ animation: otisIdleBob 3.4s ease-in-out infinite; }}
-          .otis-mood-bounce .otis-sprite {{ animation: otisHop 2.6s ease-in-out infinite; }}
-          .otis-mood-celebrate .otis-sprite {{ animation: otisCelebrate 1.6s ease-in-out infinite; }}
-          .otis-mood-nod .otis-sprite {{ animation: otisNod 2.8s ease-in-out infinite; }}
-          #otis-avatar-btn:hover .otis-sprite {{ animation: otisExcitedFlutter 0.65s ease-in-out infinite; }}
-          @keyframes otisIdleBob {{
+          .otis-anim-celebrate {{
+            animation: otisWiggle 1.5s ease-in-out infinite;
+          }}
+          .otis-anim-nod {{
+            animation: otisNod 2.6s ease-in-out infinite;
+          }}
+          @keyframes otisBob {{
             0%, 100% {{ transform: translateY(0px) rotate(0deg); }}
             50% {{ transform: translateY(-6px) rotate(3deg); }}
           }}
           @keyframes otisHop {{
             0%, 100% {{ transform: translateY(0px) scale(1, 1); }}
-            40% {{ transform: translateY(-13px) scale(0.96, 1.05); }}
+            40% {{ transform: translateY(-12px) scale(0.96, 1.05); }}
           }}
-          @keyframes otisCelebrate {{
+          @keyframes otisWiggle {{
             0%, 100% {{ transform: translateY(0px) rotate(0deg); }}
-            25% {{ transform: translateY(-10px) rotate(-7deg); }}
-            75% {{ transform: translateY(-10px) rotate(7deg); }}
+            25% {{ transform: translateY(-9px) rotate(-7deg); }}
+            75% {{ transform: translateY(-9px) rotate(7deg); }}
           }}
           @keyframes otisNod {{
             0%, 100% {{ transform: rotate(0deg); }}
             50% {{ transform: rotate(5deg) translateY(-3px); }}
           }}
-          @keyframes otisExcitedFlutter {{
-            0%, 100% {{ transform: translateY(-2px) rotate(-4deg) scale(1.04); }}
-            50% {{ transform: translateY(-8px) rotate(4deg) scale(1.07); }}
-          }}
         </style>
-        <div id="otis-dock" class="otis-mood-{mood}">
-          <div id="otis-card" role="dialog" aria-label="Otis Writing Coach Helper">
-            <div class="otis-card-header">
-              <span class="otis-card-title">🦉 Otis • {headline}</span>
-              <button type="button" class="otis-close-btn" id="otis-close" aria-label="Minimize Otis">✕</button>
-            </div>
-            <p class="otis-card-tip">{tip}</p>
-            <div class="otis-actions">{buttons_html}</div>
-          </div>
-          <div id="otis-nudge">Need a hand, {clean_name}?</div>
-          <button type="button" id="otis-avatar-btn" aria-label="Toggle Otis Helper">
-            {mascot_visual}
-          </button>
+        <div id="otis-visual-badge">
+          <div id="otis-visual-pill">🦉 Otis • {clean_name}</div>
+          {mascot_img}
         </div>
-        <script>
-          (() => {{
-            const dock = document.getElementById("otis-dock");
-            if (!dock) return;
-            const avatar = document.getElementById("otis-avatar-btn");
-            const nudge = document.getElementById("otis-nudge");
-            const closeBtn = document.getElementById("otis-close");
-            if (avatar) avatar.onclick = () => dock.classList.toggle("otis-open");
-            if (nudge) nudge.onclick = () => dock.classList.add("otis-open");
-            if (closeBtn) closeBtn.onclick = (e) => {{ e.stopPropagation(); dock.classList.remove("otis-open"); }};
-            dock.querySelectorAll(".otis-action-btn").forEach((btn) => {{
-              btn.onclick = () => {{
-                const target = btn.getAttribute("data-nav");
-                const radios = document.querySelectorAll('[data-testid="stSidebar"] [role="radio"]');
-                for (const r of radios) {{
-                  if (r.textContent && r.textContent.trim() === target) {{
-                    dock.classList.remove("otis-open");
-                    r.click();
-                    return;
-                  }}
-                }}
-                dock.classList.remove("otis-open");
-              }};
-            }});
-          }})();
-        </script>
-        """
+        """,
+        unsafe_allow_html=True,
     )
+
+    # Interactive control bar anchored cleanly in the bottom-right so students can open/close & navigate
+    with st.container():
+        toggle_label = "✕ Close Otis" if st.session_state["otis_open"] else "🦉 Ask Otis"
+        if st.button(toggle_label, key="otis_toggle_btn"):
+            st.session_state["otis_open"] = not st.session_state["otis_open"]
+            st.rerun()
+
+        if st.session_state["otis_open"]:
+            st.markdown(f"**🦉 {headline}**")
+            st.caption(tip)
+            for idx, (btn_label, raw_target) in enumerate(guide["actions"]):
+                resolved = _resolve_target(raw_target, nav_options)
+                if st.button(btn_label, key=f"otis_go_{section_key}_{idx}", use_container_width=True):
+                    st.session_state["nav_choice"] = resolved
+                    st.session_state["otis_open"] = False
+                    st.rerun()
