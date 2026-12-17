@@ -14,6 +14,7 @@ import time
 import traceback
 
 from openai import OpenAI
+from otis_mascot import render_otis_mascot
 from PIL import Image
 import streamlit as st
 
@@ -1597,6 +1598,13 @@ with st.sidebar:
     xp_panel = st.empty()  # filled in at the very end of the page, so it always shows the latest XP
 
     st.markdown("---")
+    render_otis_mascot(
+        current_nav=st.session_state.get("nav_choice", NAV_OPTIONS[0]),
+        student_name=st.session_state.get("student_name", ""),
+        xp=int(st.session_state.get("xp", 0)),
+        last_marking=st.session_state.get("last_marking"),
+        nav_options=NAV_OPTIONS,
+    )    
     apply_pending_nav()
     drop_invalid_choice("nav_choice", NAV_OPTIONS)
     nav = st.radio("Choose Your Adventure", NAV_OPTIONS, key="nav_choice")
