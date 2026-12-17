@@ -1,9 +1,28 @@
-"""Otis Interactive Corner Mascot for The Writing Adventure (Streamlit)."""
+"""Otis / Inky Interactive Corner Mascot for The Writing Adventure (Streamlit).
+
+Drop `otis_mascot.py` and `otis_mascot.png` into the same repo folder as `app.py`,
+then call `render_otis_mascot(...)` in `app.py`, outside the sidebar.
+"""
 
 import base64
-import html
+import os
+import random
 from pathlib import Path
 import streamlit as st
+
+
+# Mapping of visible button labels -> exact NAV_* values used in landing_page.py / app.py
+DEFAULT_NAV_TARGETS = {
+    "🏠 Home Base": "🏠 Home",
+    "🥋 Writing Dojo (Build a Piece)": "🥋 The Writing Dojo",
+    "🏟️ Marking Arena (Get Feedback)": "🏟️ Marking Arena",
+    "📖 Reading Galaxy": "📖 Reading",
+    "📚 Vocabulary Vault": "📚 Vocabulary Vault",
+    "✏️ Grammar & Punctuation": "✏️ Grammar & Punctuation",
+    "🎭 Language Arts": "🎭 Language Arts",
+    "🏆 Progress & Badges": "🏆 Progress & Badges",
+}
+
 
 SECTION_GUIDANCE = {
     "Home": {
@@ -29,7 +48,7 @@ SECTION_GUIDANCE = {
     "Marking Arena": {
         "mood": "celebrate",
         "headline": "Aim for 61+ words!",
-        "tip": "Writing 61 words or more unlocks all of my feedback skills. Check your next steps below your stars!",
+        "tip": "Writing 61 words or more unlocks all of my feedback skills. Don't forget to check your suggested next-step lessons below your stars!",
         "actions": [
             ("🥋 Practise in Writing Dojo", "🥋 The Writing Dojo"),
             ("🏆 View My Writing Book", "🏆 Progress & Badges"),
@@ -86,12 +105,14 @@ SECTION_GUIDANCE = {
 
 @st.cache_data(show_spinner=False)
 def _load_mascot_data_uri(image_path: str) -> str:
+    """Load and base64-encode Otis PNG once so Streamlit never re-reads disk on reruns."""
     p = Path(image_path)
     if not p.is_absolute():
         p = Path(__file__).resolve().parent / p
     if not p.exists():
         return ""
-    b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+    raw = p.read_bytes()
+    b64 = base64.b64encode(raw).decode("ascii")
     return f"data:image/png;base64,{b64}"
 
 
@@ -104,6 +125,7 @@ def _detect_section(current_nav: str) -> str:
 
 
 def _pick_mood(section_key: str, xp: int, last_marking: dict | None) -> str:
+    """Choose a dynamic movement animation based on what the student just did."""
     if last_marking and section_key == "Marking Arena":
         return "celebrate"
     if xp >= 100 and section_key == "Progress & Badges":
@@ -111,17 +133,9 @@ def _pick_mood(section_key: str, xp: int, last_marking: dict | None) -> str:
     return SECTION_GUIDANCE.get(section_key, {}).get("mood", "wave")
 
 
-def _resolve_target(target_nav: str, nav_options: list[str] | None) -> str:
-    if not nav_options:
-        return target_nav
-    for opt in nav_options:
-        if str(opt).strip() == target_nav:
-            return str(opt)
-    tail = target_nav.split(" ", 1)[-1].lower()
-    for opt in nav_options:
-        if tail in str(opt).lower():
-            return str(opt)
-    return target_nav
+def _go_to(target: str) -> None:
+    """Button callback: runs before the rerun, so the sidebar menu can still be changed."""
+    st.session_state["nav_choice"] = target
 
 
 def render_otis_mascot(
@@ -132,113 +146,62 @@ def render_otis_mascot(
     image_path: str = "otis_mascot.png",
     nav_options: list[str] | None = None,
 ):
-    """Render Otis in the bottom-right corner with animations and native Streamlit navigation."""
-    st.session_state.setdefault("otis_open", False)
+    """Otis in the bottom-right corner: minimised with "Need help?", expands when clicked.
 
+    Call this OUTSIDE any `with st.sidebar:` block.
+    """
     data_uri = _load_mascot_data_uri(image_path)
     section_key = _detect_section(current_nav)
-    guide = SECTION_GUIDANCE.get(section_key, SECTION_GUIDANCE["Home"])
+    guide = SECTION_GUIDANCE[section_key]
     mood = _pick_mood(section_key, xp, last_marking)
+    name = student_name.strip() or "Young Writer"
 
-    clean_name = html.escape(student_name.strip()) if student_name and student_name.strip() else "Young Writer"
-    headline = html.escape(guide["headline"])
-    tip = html.escape(guide["tip"])
-
+    headline, tip = guide["headline"], guide["tip"]
     if last_marking and section_key == "Marking Arena":
-        headline = f"Awesome effort, {clean_name}!"
-        tip = "Check your Two Stars and Next Steps above, then pick a lesson below or try another piece!"
-    elif xp > 0:
-        tip = f"You have {xp} XP so far, {clean_name}! " + tip
+        headline = f"Awesome effort, {name}!"
+        tip = "Check your Two Stars and Next Steps, then pick a lesson or try another piece!"
 
-    mascot_img = (
-        f'<img src="{data_uri}" alt="Otis the Owl" class="otis-fixed-img otis-anim-{mood}" />'
-        if data_uri
-        else f'<div class="otis-fixed-img otis-anim-{mood}" style="font-size:3.5rem;line-height:84px;text-align:center;">🦉</div>'
-    )
+    speed = "1.6s" if mood == "celebrate" else "3.2s"
+    picture = f'url("{data_uri}")' if data_uri else "none"
+    owl = '""' if data_uri else '"🦉"'
 
-    # Fixed bottom-right visual mascot (pure CSS animation—no JS required)
-    st.markdown(
-        f"""
-        <style>
-          #otis-visual-badge {{
-            position: fixed;
-            bottom: 18px;
-            right: 22px;
-            z-index: 999998;
-            pointer-events: none;
-            display: flex;
-            flex-direction: column;
-            align-items: flex-end;
-            gap: 6px;
-          }}
-          #otis-visual-pill {{
-            background: #fffdf7;
-            color: #2b2a4a;
-            border: 2px solid var(--accent, #6b63d9);
-            border-radius: 14px 14px 4px 14px;
-            padding: 5px 10px;
-            font-size: 0.8rem;
-            font-weight: 800;
-            box-shadow: 0 6px 16px rgba(20, 16, 60, 0.22);
-          }}
-          .otis-fixed-img {{
-            width: 84px;
-            height: 88px;
-            object-fit: contain;
-            filter: drop-shadow(0 8px 14px rgba(18, 14, 58, 0.32));
-            transform-origin: bottom center;
-          }}
-          .otis-anim-wave, .otis-anim-curious {{
-            animation: otisBob 3.2s ease-in-out infinite;
-          }}
-          .otis-anim-bounce {{
-            animation: otisHop 2.4s ease-in-out infinite;
-          }}
-          .otis-anim-celebrate {{
-            animation: otisWiggle 1.5s ease-in-out infinite;
-          }}
-          .otis-anim-nod {{
-            animation: otisNod 2.6s ease-in-out infinite;
-          }}
-          @keyframes otisBob {{
-            0%, 100% {{ transform: translateY(0px) rotate(0deg); }}
-            50% {{ transform: translateY(-6px) rotate(3deg); }}
-          }}
-          @keyframes otisHop {{
-            0%, 100% {{ transform: translateY(0px) scale(1, 1); }}
-            40% {{ transform: translateY(-12px) scale(0.96, 1.05); }}
-          }}
-          @keyframes otisWiggle {{
-            0%, 100% {{ transform: translateY(0px) rotate(0deg); }}
-            25% {{ transform: translateY(-9px) rotate(-7deg); }}
-            75% {{ transform: translateY(-9px) rotate(7deg); }}
-          }}
-          @keyframes otisNod {{
-            0%, 100% {{ transform: rotate(0deg); }}
-            50% {{ transform: rotate(5deg) translateY(-3px); }}
-          }}
-        </style>
-        <div id="otis-visual-badge">
-          <div id="otis-visual-pill">🦉 Otis • {clean_name}</div>
-          {mascot_img}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # Interactive control bar anchored cleanly in the bottom-right so students can open/close & navigate
-    with st.container():
-        toggle_label = "✕ Close Otis" if st.session_state["otis_open"] else "🦉 Ask Otis"
-        if st.button(toggle_label, key="otis_toggle_btn"):
-            st.session_state["otis_open"] = not st.session_state["otis_open"]
-            st.rerun()
-
-        if st.session_state["otis_open"]:
-            st.markdown(f"**🦉 {headline}**")
-            st.caption(tip)
-            for idx, (btn_label, raw_target) in enumerate(guide["actions"]):
-                resolved = _resolve_target(raw_target, nav_options)
-                if st.button(btn_label, key=f"otis_go_{section_key}_{idx}", use_container_width=True):
-                    st.session_state["nav_choice"] = resolved
-                    st.session_state["otis_open"] = False
-                    st.rerun()
+    with st.container(key="otis_dock"):
+        st.markdown(
+            f"""<style>
+.st-key-otis_dock {{ position: fixed !important; right: 22px; bottom: 22px; width: auto !important; z-index: 999995; }}
+.st-key-otis_dock [data-testid="stPopover"] button {{
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    width: 118px; min-height: 0; padding: 8px 8px 10px !important;
+    background: #fffdf7 !important; color: #4a43b0 !important;
+    border: 2px solid #6b63d9 !important; border-radius: 22px !important;
+    box-shadow: 0 10px 24px rgba(20,16,60,.28) !important;
+}}
+.st-key-otis_dock [data-testid="stPopover"] button::before {{
+    content: {owl}; width: 76px; height: 100px; font-size: 3.6rem;
+    background: {picture} center bottom / contain no-repeat;
+    animation: otisBob {speed} ease-in-out infinite; transform-origin: bottom center;
+}}
+.st-key-otis_dock [data-testid="stPopover"] button:hover::before {{ animation-duration: .7s; }}
+.st-key-otis_dock [data-testid="stPopover"] button p {{ font-weight: 800; font-size: 1rem; margin: 0; }}
+@keyframes otisBob {{
+    0%, 100% {{ transform: translateY(0) rotate(0deg); }}
+    30% {{ transform: translateY(-6px) rotate(-4deg); }}
+    65% {{ transform: translateY(-2px) rotate(4deg); }}
+}}
+@media (max-width: 700px) {{
+    .st-key-otis_dock {{ right: 10px; bottom: 10px; }}
+    .st-key-otis_dock [data-testid="stPopover"] button {{ width: 96px; }}
+    .st-key-otis_dock [data-testid="stPopover"] button::before {{ width: 56px; height: 74px; }}
+}}
+</style>""",
+            unsafe_allow_html=True,
+        )
+        with st.popover("Need help?"):
+            st.markdown(f"**🦉 Otis: {headline}**")
+            st.write(tip)
+            for i, (label, target) in enumerate(guide["actions"]):
+                for opt in nav_options or []:
+                    if target.split(" ", 1)[-1].lower() in str(opt).lower():
+                        target = str(opt)
+                        break
+                st.button(label, key=f"otis_go_{i}", on_click=_go_to, args=(target,), use_container_width=True)
