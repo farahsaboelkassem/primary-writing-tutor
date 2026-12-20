@@ -3941,7 +3941,22 @@ Return ONLY JSON:
 """.strip()
 
 
-def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_instruction="", lesson_catalog=""):
+def story_dice_bonus_prompt(words):
+    """Extra marker instructions when the student was challenged with Story Dice words."""
+    listed = ", ".join(words)
+    return (
+        "STORY DICE BONUS (separate from the rubric; do NOT change any rubric score because of it):\n"
+        f"The student was challenged to use these Story Dice words: {listed}.\n"
+        "A word counts as earned ONLY if it appears in the writing (any tense or plural form is fine) AND is used "
+        "accurately, with the right meaning, in a complete, meaningful sentence. A word that is only listed, "
+        "copied from its definition, or used in a way that does not make sense is NOT earned.\n"
+        'In the JSON, put exactly the earned words (spelled as in the list above) in "dice_bonus.earned" '
+        '(use [] if none), and one short, kind sentence in "dice_bonus.note" that names a word they used well '
+        "or tells them how to use a missed word."
+    )
+
+
+def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_instruction="", lesson_catalog="", dice_words=None):
     rubric = RUBRICS[rubric_key]
     parts = [
         "You are an experienced teacher marking a student's writing.",
@@ -4011,6 +4026,11 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
     next_lessons_line = (
         '  "next_lessons": ["<up to 3 ids from the LESSON LIST>"],\n' if lesson_catalog else ""
     )
+    dice_line = ""
+    if dice_words:
+        parts.append(story_dice_bonus_prompt(dice_words))
+        parts.append("")
+        dice_line = '  "dice_bonus": {"earned": ["<dice words used accurately>"], "note": "<one short kind sentence>"},\n'
     parts.append(
         "JSON ESCAPE RULE (STRICT): Never put a backslash (\\) inside any JSON string value. "
         "Write normal apostrophes (') and plain characters without backslash escapes (\\', \\n, \\s, etc.)."
@@ -4028,7 +4048,8 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
         '  "strengths": "<2 sentences>",\n'
         '  "improvements": "<2 sentences>",\n'
         '  "wish": "<one actionable next step>",\n'
-        + next_lessons_line +
+        + next_lessons_line
+        + dice_line +
         '  "fixes": [{"wrote": "<exact words from the text>", "better": "<corrected words>", "why": "<5 to 10 words a child understands>"}]\n'
         '}'
     )

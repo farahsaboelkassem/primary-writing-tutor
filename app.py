@@ -37,6 +37,8 @@ from writing_tutor import (
     PERSUASIVE_LAYOUTS,
     RUBRICS,
     SINGLE_LINE_BLOCKS,
+    SKILL_TAB_INTRO,
+    get_problem_prompt,
     STAGE6_CODES,
     SUBGENRE_ICONS,
     SUBGENRE_KEY,
@@ -1424,6 +1426,10 @@ def render_inky_bubble(message, mood="🦉"):
 def render_rule_carousel(subgenre: str, age_band: str):
     """Click-through carousel showing genre rules and framework tips without hover popovers."""
     cards = get_carousel_cards(subgenre, age_band)
+    # Skills repeat the same tip for every tab, so show each tip once
+    cards = list({tip: (title, tip) for title, tip in reversed(cards)}.values())[::-1]
+    if subgenre == "Problem & Conflict Starters":
+        cards = [("Paragraph recipe", tip) for _, tip in cards]
     if not cards:
         return
 
@@ -1501,6 +1507,7 @@ def render_block_checklist(subgenre: str, age_band: str, target_blocks):
 # The lessons live in language_lessons.py and grammar_lessons.py (same folder as this file).
 # Both sections share one screen design, which lives in lesson_hub.py.
 # ------------------------------------------------------------------
+from story_dice import clear_story_dice, current_dice, render_dice_bonus, render_story_dice, score_dice_bonus
 from lesson_hub import render_hub
 from question_bank import bank_questions, bank_record
 from vocabulary_vault import render_vocabulary_vault, render_guide_extras, render_arena_suggestions
@@ -1598,12 +1605,18 @@ with st.sidebar:
     xp_panel = st.empty()  # filled in at the very end of the page, so it always shows the latest XP
 
     st.markdown("---")
+    render_otis_mascot(
+        current_nav=st.session_state.get("nav_choice", NAV_OPTIONS[0]),
+        student_name=st.session_state.get("student_name", ""),
+        xp=int(st.session_state.get("xp", 0)),
+        last_marking=st.session_state.get("last_marking"),
+        nav_options=NAV_OPTIONS,
+    )    
     apply_pending_nav()
     drop_invalid_choice("nav_choice", NAV_OPTIONS)
     nav = st.radio("Choose Your Adventure", NAV_OPTIONS, key="nav_choice")
 
 st.markdown(universe_css_for(nav), unsafe_allow_html=True)
-
 
 # ------------------------------------------------------------------
 # Hero Header
@@ -1681,10 +1694,18 @@ elif nav == "🥋 The Writing Dojo":
     blocks = get_blocks(subgenre)
     state_prefix = re.sub(r"[^a-zA-Z0-9_]", "_", f"{genre}_{subgenre}")
 
+    # Story Dice: genre vocabulary to roll and use (fiction genres only, not the single-skill styles).
+    if genre == "Fiction" and fic_category == "Genres":
+        render_story_dice(subgenre, age_band, client=get_db())
+    else:
+        clear_story_dice()
+
     # How does the student want to write it? Guided blocks, or a Madlib (templates from Supabase).
     # Madlibs exist for the genres only, not for the single-skill practice styles.
     GUIDED_MODE, MADLIB_MODE = "🧱 Guided, block by block", "🎲 Madlib"
-    madlib_ok = not (genre == "Fiction" and fic_category == "Skills")
+    is_skill = (nf_category if genre == "Non-Fiction" else fic_category) == "Skills"
+    is_problem = subgenre == "Problem & Conflict Starters"
+    madlib_ok = not is_skill
     dojo_mode = GUIDED_MODE
     if madlib_ok:
         drop_invalid_choice("dojo_mode", [GUIDED_MODE, MADLIB_MODE])
@@ -1709,56 +1730,59 @@ elif nav == "🥋 The Writing Dojo":
                 on_care=lambda blocked: _log_care(blocked, "Writing Dojo"),
             )
     else:
-        # 1. Whole-piece Prompt Generator (at the top before sections)
-        st.markdown("### 💡 Writing Prompt")
-        topic_col, btn_col = st.columns([2.2, 1])
-        with topic_col:
-            user_topic = st.text_input(
-                "Optional topic idea (or leave blank for a surprise!)",
-                placeholder="e.g., school library upgrade, local park clean-up, lost treasure...",
-                key=f"topic_{state_prefix}",
-            )
-        with btn_col:
-            st.markdown("<div style='height:1.75rem;'></div>", unsafe_allow_html=True)
-            gen_prompt_btn = st.button("✨ Generate Writing Prompt", type="primary", use_container_width=True)
+        # Problem starters give a prompt inside each tab instead
+        title, writing_prompt_text = f"My {clean_subgenre}", ""
+        if not is_problem:
+            # 1. Whole-piece Prompt Generator (at the top before sections)
+            st.markdown("### 💡 Writing Prompt")
+            topic_col, btn_col = st.columns([2.2, 1])
+            with topic_col:
+                user_topic = st.text_input(
+                    "Optional topic idea (or leave blank for a surprise!)",
+                    placeholder="e.g., school library upgrade, local park clean-up, lost treasure...",
+                    key=f"topic_{state_prefix}",
+                )
+            with btn_col:
+                st.markdown("<div style='height:1.75rem;'></div>", unsafe_allow_html=True)
+                gen_prompt_btn = st.button("✨ Generate Writing Prompt", type="primary", use_container_width=True)
 
-        whole_prompt_key = f"whole_prompt_{state_prefix}"
-        if gen_prompt_btn:
-            with st.spinner("Inky is crafting your writing prompt..."):
-                try:
-                    idea = call_json(
-                        whole_prompt_idea_prompt(genre, subgenre, age_band, user_topic),
-                        "whole_prompt",
-                        temperature=0.8,
-                    )
-                    st.session_state[whole_prompt_key] = idea
-                    award_xp(5)
-                except Exception as exc:
-                    st.error(friendly_error(exc))
+            whole_prompt_key = f"whole_prompt_{state_prefix}"
+            if gen_prompt_btn:
+                with st.spinner("Inky is crafting your writing prompt..."):
+                    try:
+                        idea = call_json(
+                            whole_prompt_idea_prompt(genre, subgenre, age_band, user_topic),
+                            "whole_prompt",
+                            temperature=0.8,
+                        )
+                        st.session_state[whole_prompt_key] = idea
+                        award_xp(5)
+                    except Exception as exc:
+                        st.error(friendly_error(exc))
 
-        current_idea = st.session_state.get(whole_prompt_key)
-        if current_idea:
-            title = current_idea.get("topic", user_topic.strip() or f"My {clean_subgenre}")
-            writing_prompt_text = current_idea.get("writing_prompt", "")
-            st.markdown(
-                f"""
-                <div class="adventure-card" style="background:#FFFDF7;">
-                    <div class="step-pill">Topic: {title}</div>
-                    <div style="font-size:1.05rem;font-weight:700;margin-top:0.25rem;">📝 {writing_prompt_text}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        else:
-            title = user_topic.strip() or f"My {clean_subgenre}"
-            writing_prompt_text = f"Write a {clean_subgenre.lower()} about {title}."
+            current_idea = st.session_state.get(whole_prompt_key)
+            if current_idea:
+                title = current_idea.get("topic", user_topic.strip() or f"My {clean_subgenre}")
+                writing_prompt_text = current_idea.get("writing_prompt", "")
+                st.markdown(
+                    f"""
+                    <div class="adventure-card" style="background:#FFFDF7;">
+                        <div class="step-pill">Topic: {title}</div>
+                        <div style="font-size:1.05rem;font-weight:700;margin-top:0.25rem;">📝 {writing_prompt_text}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            else:
+                title = user_topic.strip() or f"My {clean_subgenre}"
+                writing_prompt_text = f"Write a {clean_subgenre.lower()} about {title}."
 
         # Group single-line / title blocks into the following content block so token effort stays focused
         grouped_steps = []
         idx = 0
         while idx < len(blocks):
             b_name = blocks[idx]
-            if b_name in SINGLE_LINE_BLOCKS and idx + 1 < len(blocks):
+            if b_name in SINGLE_LINE_BLOCKS and not is_skill and idx + 1 < len(blocks):
                 next_b = blocks[idx + 1]
                 short_first = b_name.split(":", 1)[-1].strip()
                 short_second = next_b.split(":", 1)[-1].strip()
@@ -1785,7 +1809,30 @@ elif nav == "🥋 The Writing Dojo":
         with main_left:
             st.markdown("### 🧱 Build Your Piece Step by Step")
             draft_parts = []
+            active = 0
+            if is_skill:
+                # Keep drafts in hidden tabs (Streamlit drops the state of widgets it does not draw)
+                slugs = [re.sub(r"[^a-zA-Z0-9_]", "_", f"{state_prefix}_step_{n}") for n in range(len(grouped_steps))]
+                for slug in slugs:
+                    if f"draft_{slug}" in st.session_state:
+                        st.session_state[f"draft_{slug}"] = st.session_state[f"draft_{slug}"]
+                st.info(SKILL_TAB_INTRO.get(subgenre, "Practise **one part at a time**. These parts work together."))
+                names = [g["label"].split(":", 1)[-1].strip() for g in grouped_steps]
+                tab_key = f"skill_tab_{state_prefix}"
+                drop_invalid_choice(tab_key, list(range(len(names))))
+                active = st.radio(
+                    "Choose one to practise", list(range(len(names))),
+                    format_func=lambda n: names[n], horizontal=True, key=tab_key,
+                )
+                # Parts that work together still go to the Marking Arena as one piece
+                if subgenre not in SKILL_TAB_INTRO:
+                    draft_parts = [
+                        (grouped_steps[n]["label"], st.session_state.get(f"draft_{slug}", ""))
+                        for n, slug in enumerate(slugs) if n != active
+                    ]
             for i, step in enumerate(grouped_steps):
+                if is_skill and i != active:
+                    continue
                 step_label = step["label"]
                 target_blocks = step["blocks"]
                 is_merged = step["merged"]
@@ -1799,7 +1846,18 @@ elif nav == "🥋 The Writing Dojo":
                 )
 
                 with st.container():
-                    st.markdown(f'<div class="step-pill">Part {i + 1} • {step_label}</div>', unsafe_allow_html=True)
+                    pill = step_label.split(":", 1)[-1].strip() if is_skill else f"Part {i + 1} • {step_label}"
+                    st.markdown(f'<div class="step-pill">{pill}</div>', unsafe_allow_html=True)
+
+                    if is_problem:
+                        turn_key = f"turn_{step_slug}"
+                        if st.button("🎲 New prompt", key=f"new_{step_slug}"):
+                            st.session_state[turn_key] = st.session_state.get(turn_key, 0) + 1
+                        story_genre, writing_prompt_text = get_problem_prompt(
+                            step_label, st.session_state.get(turn_key, 0)
+                        )
+                        title = f"{pill} ({story_genre})"
+                        st.info(f"📝 **{story_genre}:** {writing_prompt_text}")
 
                     # 1. Built-in concise Blueprint Schema explanation + leading question (0 AI tokens)
                     st.markdown(f"🧭 **Blueprint:** {blueprint_explanation}")
@@ -1890,6 +1948,9 @@ elif nav == "🥋 The Writing Dojo":
                     if st.session_state.get(fb_key):
                         st.info(st.session_state[fb_key])
 
+        if is_skill and subgenre not in SKILL_TAB_INTRO:
+            order = [g["label"] for g in grouped_steps]
+            draft_parts.sort(key=lambda part: order.index(part[0]))
         full_draft = "\n\n".join(txt.strip() for _, txt in draft_parts if txt.strip())
         st.markdown("---")
         if word_count(full_draft) >= 10:
@@ -1925,6 +1986,16 @@ elif nav == "🏟️ Marking Arena":
     )
 
     rubric_key = "Fiction (Story)" if arena_genre == "Fiction" else "Non-Fiction"
+
+    # Story Dice words rolled in the Writing Dojo can earn Bonus XP when the piece is marked.
+    dice_items = current_dice() if arena_genre == "Fiction" else []
+    use_dice = False
+    if dice_items:
+        dice_list = ", ".join(i["word"].title() for i in dice_items)
+        use_dice = st.checkbox(
+            f"🎲 I used my Story Dice words ({dice_list}). Check them for Bonus XP!",
+            value=True, key="arena_use_dice",
+        )
     with st.expander("📋 View the 25-Mark Rubric"):
         st.text(RUBRICS[rubric_key]["text"])
 
@@ -1993,6 +2064,7 @@ elif nav == "🏟️ Marking Arena":
                                 wc=wc,
                                 personal_instruction=personal_instruction(),
                                 lesson_catalog="",
+                                dice_words=[i["word"] for i in dice_items] if use_dice else None,
                             ),
                             "mark",
                             temperature=0.3,
@@ -2059,6 +2131,13 @@ elif nav == "🏟️ Marking Arena":
                             if total_score >= 20:
                                 badge = "🌟 High Flyer (20+/25)"
                             award_xp(15 + total_score, badge)
+                            if dice_items and use_dice:
+                                bonus = score_dice_bonus(result.get("dice_bonus"), dice_items, writing_text)
+                                result["dice_bonus"] = bonus
+                                if bonus["xp"]:
+                                    award_xp(bonus["xp"], "🎲 Word Wizard")
+                            else:
+                                result.pop("dice_bonus", None)
                             safe_log_activity(
                                 "marked_item", "Marking Arena", str(arena_subgenre or rubric_key),
                                 score_or_grade=f"{total_score}/25", genre_or_skill=str(arena_genre),
@@ -2101,6 +2180,7 @@ elif nav == "🏟️ Marking Arena":
     res = st.session_state.get("last_marking")
     if res:
         render_marking_feedback(res, rubric_key, age_band)
+        render_dice_bonus(res.get("dice_bonus"))
         render_book_note(res)
 
         if "next_steps" in res:
@@ -2360,15 +2440,6 @@ with xp_panel.container():
 
 with st.sidebar:
     saved_note()
-
-# Otis sits in the bottom-right corner (outside the sidebar).
-render_otis_mascot(
-    current_nav=nav,
-    student_name=st.session_state.get("student_name", ""),
-    xp=int(st.session_state.get("xp", 0)),
-    last_marking=st.session_state.get("last_marking"),
-    nav_options=NAV_OPTIONS,
-)
 
 # Save work in progress last, so it always reflects this run.
 autosave_state(profile["student_id"])
