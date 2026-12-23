@@ -37,6 +37,16 @@ GAMES = [
         "icon": "🦆", "title": "Spelling Ducks", "tag": "Spelling & sounds", "accent": "#16a34a",
         "blurb": "Read the sentence and tap the duck with the right spelling. Master tricky sounds like tion, ful and ck, plus homophones!",
     },
+    {
+        "id": "word_cracker", "module": "word_cracker", "func": "render_word_cracker",
+        "icon": "🔤", "title": "Word Cracker", "tag": "Word guessing", "accent": "#0284c7",
+        "blurb": "Crack the hidden word in six tries! Play with point-scoring words or your own saved vocabulary lists.",
+    },
+    {
+        "id": "hangman_heroes", "module": "hangman_heroes", "func": "render_hangman_heroes",
+        "icon": "🎯", "title": "Hangman Heroes", "tag": "Words & phrases", "accent": "#be185d",
+        "blurb": "Guess the letters before you run out of lives. Practise key phrases, tricky words and the words you have saved!",
+    },
 ]
 
 _ACCENT_RULES = "\n".join(
