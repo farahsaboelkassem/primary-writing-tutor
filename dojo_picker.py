@@ -18,13 +18,6 @@ MORE_ICONS = {
     "5Ws and H": "❓", "Headlines and Subheadings": "🗞️", "Instruction Language": "👉", "Formal and Informal Tone": "🎩",
     "Article": "📰", "Leaflet": "📃", "Speech": "🎤", "Letter": "✉️", "Advertisement": "📺",
 }
-SHORT = {   # names that are too long for a card
-    "Non-chronological Report": "Information Report", "Discussion (Balanced Argument)": "Balanced Argument",
-    "Traditional Tales / Fairy Tales": "Fairy Tales", "Explanatory": "Explanation", "Instructional Writing": "Instructions",
-    "Texts with Dilemmas": "Dilemma Stories", "Hooks and opening sentences": "Hooks and openings",
-    "Building Suspense & Tension": "Suspense", "Problem & Conflict Starters": "Story problems",
-    "Circular & Reflective Endings": "Endings",
-}
 
 PICKER_CSS = """
 <style>
@@ -44,9 +37,9 @@ def icon_for(subgenre):
 
 
 def name_for(subgenre):
-    """The short, friendly name of a kind of writing."""
+    """What the page calls a kind of writing. These are the Cambridge curriculum names, so don't shorten them."""
     base, _, layout = str(subgenre).partition("::")
-    return f"Persuasive {layout}" if layout else SHORT.get(base, base)
+    return f"Persuasive {layout}" if layout else base
 
 
 def state_prefix(genre, subgenre):
@@ -135,6 +128,13 @@ def _kinds(groups, genre, gaps=False):
     return out
 
 
+def _both(group, tag, gaps=False):
+    """Fiction cards, then Non-Fiction cards, each under its own heading."""
+    for title, groups, genre in (("📖 Fiction", FICTION_STYLES, "Fiction"), ("📰 Non-Fiction", NON_FICTION_SUBGENRES, "Non-Fiction")):
+        st.markdown(f"**{title}**")
+        _cards(_kinds(groups[group], genre, gaps), f"{tag}_{genre[:3].lower()}")
+
+
 @st.dialog("What shall we write today?", width="large")
 def show_picker():
     st.markdown(PICKER_CSS, unsafe_allow_html=True)
@@ -154,17 +154,17 @@ def show_picker():
                 if st.button(f"{icon_for(sub)} {name_for(sub)} ({words} word{'s' if words != 1 else ''})", key=f"pick_go_{n}",
                              type="primary", use_container_width=True):
                     _choose(genre, sub)
-    story, facts, skill, gaps = st.tabs(["📖 Stories", "📰 Facts and opinions", "💪 Practise a skill", "🧩 Fill the gaps"])
-    with story:
+    fiction, non_fiction, skill, gaps = st.tabs(["📖 Fiction", "📰 Non-Fiction", "💪 Practise a skill", "🧩 Fill the gaps"])
+    with fiction:
         _cards(_kinds(FICTION_STYLES["Genres"], "Fiction"), "story")
-    with facts:
+    with non_fiction:
         _cards(_kinds(NON_FICTION_SUBGENRES["Genres"], "Non-Fiction"), "facts")
     with skill:
         st.caption("Short practice on one thing at a time.")
-        _cards(_kinds(FICTION_STYLES["Skills"], "Fiction") + _kinds(NON_FICTION_SUBGENRES["Skills"], "Non-Fiction"), "skill")
+        _both("Skills", "skill")
     with gaps:
         st.caption("Choose the best words to finish a model text, then write your own.")
-        _cards(_kinds(FICTION_STYLES["Genres"], "Fiction", True) + _kinds(NON_FICTION_SUBGENRES["Genres"], "Non-Fiction", True), "gaps")
+        _both("Genres", "gaps", True)
 
 
 def open_picker():

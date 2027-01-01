@@ -4,7 +4,7 @@ from streamlit.testing.v1 import AppTest
 
 import auth_progress
 import rewards
-from landing_page import NAV_DOJO, NAV_PROGRESS, NAV_VAULT
+from landing_page import NAV_ARENA, NAV_DOJO, NAV_PROGRESS, NAV_VAULT
 from test_try_otis import AI, DB, press, shown, world  # noqa: F401  (world is a fixture)
 
 OLD_TIERS = [(0, "Novice Scribbler"), (100, "Word Explorer"), (250, "Paragraph Builder"), (450, "Story & Fact Crafter"),
@@ -111,3 +111,11 @@ def test_no_ai_wording_for_children(kid):
         assert any("Map" in b.label for b in at.button), nav      # really on that section
         words = shown(at).split() + " ".join(b.label for b in at.button).split() + " ".join(str(c.value) for c in at.caption).split()
         assert not {"AI", "tokens", "token"} & set(words), nav
+
+
+def test_cambridge_names_are_kept(kid):
+    import dojo_picker
+    at = app(kid, NAV_DOJO)
+    assert [t.label for t in at.tabs][:2] == ["📖 Fiction", "📰 Non-Fiction"]
+    assert dojo_picker.name_for("Non-chronological Report") == "Non-chronological Report"
+    assert app(kid, NAV_ARENA).radio(key="arena_genre").options == ["📖 Fiction", "📰 Non-Fiction"]
