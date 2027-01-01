@@ -74,12 +74,17 @@ def test_lessons_follow_the_marker():
     assert picks == ["k2_agreement"]
 
 
-def test_backup_suggestions_come_from_the_writing():
-    text = "It was a big park. The dog ran to the lake. Sam went down the hill. He saw a nice boat."
-    raw = oh.coach(text, "middle", "Fiction", "Adventure")
-    kept = clean_vocab_coach(raw, text, "Fiction")["upgrades"]
-    assert len(kept) == len(raw["upgrades"]) >= 3 and all(u["sentence"] in text for u in kept)
-    assert "Moments later, Sam went down the hill." in [u["example"] for u in kept]
+@pytest.mark.parametrize("text, genre, subgenre, links", [
+    ("It was a big park. The dog ran to the lake. Sam went down the hill. He saw a nice boat.", "Fiction", "Adventure", 0),
+    ("Get a big bowl. Cut the nice apples into small pieces. Put the pieces in the bowl. Mix the fruit with a spoon.",
+     "Non-Fiction", "Instructional Writing", 1),
+])
+def test_backup_suggestions_come_from_the_writing(text, genre, subgenre, links):
+    raw = oh.coach(text, "middle", genre, subgenre)
+    kept = clean_vocab_coach(raw, text, genre)["upgrades"]
+    assert len(kept) == len(raw["upgrades"]) and 2 <= len(kept) <= 4 and all(u["sentence"] in text for u in kept)
+    assert sum(u["kind"] == "link" for u in kept) == links
+    print(kept)
 
 
 def test_every_genre_has_ideas():

@@ -1,6 +1,6 @@
 """Marking Arena: "Make your own writing stronger". Every suggestion improves something the child really wrote.
 
-After a piece is marked, Otis reads it again and picks out:
+After a piece is marked, Otis reads it again and picks the 3 or 4 changes that would help most. They can be any mix of:
 
   * weak, vague or repeated words, with stronger ones;
   * plain phrases, with a better way to say the same thing;
@@ -19,23 +19,17 @@ import streamlit as st
 from stages import content_level
 
 KINDS = ("word", "phrase", "link", "term")
-TITLES = {
-    "word": "#### 💪 Swap a weak word",
-    "phrase": "#### ✨ Say it in a stronger way",
-    "link": "#### 🔗 Link your ideas",
-    "term": "#### 🔬 Use a technical word",
-}
+LABELS = {"word": "💪 Stronger word", "phrase": "✨ Better phrase", "link": "🔗 Linking idea", "term": "🔬 Technical word"}
+MAX_UPGRADES = 4
 
 
 def is_non_fiction(genre):
     return str(genre or "").strip().lower().startswith("non")
 
 
-def _limits(genre):
-    """How many of each kind to show."""
-    if is_non_fiction(genre):
-        return {"word": 2, "phrase": 2, "link": 2, "term": 3}
-    return {"word": 3, "phrase": 2, "link": 2, "term": 0}
+def _kinds(genre):
+    """Technical terms are only for non-fiction."""
+    return KINDS if is_non_fiction(genre) else KINDS[:3]
 
 
 def vocab_coach_prompt(age_band, genre, subgenre, text, personal_instruction=""):
@@ -47,7 +41,7 @@ def vocab_coach_prompt(age_band, genre, subgenre, text, personal_instruction="")
         "upper": ("Grades 5 to 6 (ages 9 to 11)",
                   "Use ambitious but age-appropriate words a 10-year-old can learn and use."),
     }[content_level(age_band)]
-    limits = _limits(genre)
+    kinds = _kinds(genre)
     parts = [
         f"You are Otis, a warm, encouraging writing coach for {stage} students. Read this piece of {genre} writing "
         f"({subgenre}) and improve the student's OWN words. {level} Use British spelling.",
@@ -56,21 +50,22 @@ def vocab_coach_prompt(age_band, genre, subgenre, text, personal_instruction="")
         "sentence by sentence and find the weakest places first. Never give general words or phrases that could go in "
         "anyone's writing. Keep the student's meaning, and never add facts that are not true.",
         "",
-        "Find these, choosing different sentences where you can:",
-        f"- kind 'word' ({limits['word']} of them): a weak, vague or repeated word the student used. Give 2 or 3 stronger words "
-        "that fit that exact sentence.",
-        f"- kind 'phrase' ({limits['phrase']} of them): a plain or clumsy group of 2 to 8 words the student wrote. Give 1 or 2 "
-        "better ways to say the same thing.",
-        f"- kind 'link' ({limits['link']} of them): a place where ideas are not joined well, or a weak or repeated linking word such "
-        "as and, then, so or but. Give 1 or 2 transitions or linking words that show the TRUE connection with the sentence "
-        "before (adding, contrast, cause, time, example). If you replace a linking word, put it in 'wrote'; if nothing is "
-        "there yet, leave 'wrote' empty.",
+        "Choose ONLY the 3 or 4 changes that would improve THIS piece the most, best first. They can be any mix of the kinds "
+        "below. Do NOT try to cover every kind: leave a kind out if it has no really good suggestion. Choose different "
+        "sentences where you can.",
+        "- kind 'word': a weak, vague or repeated word the student used. Give 2 or 3 stronger words that fit that exact sentence.",
+        "- kind 'phrase': a plain or clumsy group of 2 to 8 words the student wrote. Give 1 or 2 better ways to say the same thing.",
+        "- kind 'link': a place where two ideas are not joined well, or a weak or repeated linking word such as and, then, so or "
+        "but. Give 1 or 2 transitions or linking words. If you replace a linking word, put it in 'wrote'; if nothing is there "
+        "yet, leave 'wrote' empty. The link must show the TRUE connection between the two ideas. Use because, so, therefore or "
+        "as a result ONLY when one idea really is the reason for the other: ask 'why?' about the first idea, and the second "
+        "idea must answer it. Use however or although only for a real contrast. If no link is true, do not suggest one.",
     ]
-    if limits["term"]:
+    if "term" in kinds:
         parts.append(
-            f"- kind 'term' ({limits['term']} of them): everyday words in the student's sentence that a book about this topic would "
-            "replace with a technical or subject word. Give the correct technical term for THIS topic. It must be accurate "
-            "and must not already be in the writing."
+            "- kind 'term': everyday words in the student's sentence that a book about this topic would replace with a technical "
+            "or subject word. Give the correct technical term for THIS topic. It must be accurate and must not already be in "
+            "the writing."
         )
     parts += [
         "",
@@ -79,13 +74,16 @@ def vocab_coach_prompt(age_band, genre, subgenre, text, personal_instruction="")
         "- 'wrote': the exact words from that sentence to change;",
         "- 'better': your replacements, best first;",
         "- 'why': under 14 words a child understands: what the new word means, or how the link helps;",
-        "- 'example': the same sentence rewritten with your first replacement, changing nothing else except spelling mistakes.",
-        "If the writing does not have enough places to improve, give fewer. Be kind and never criticise the student.",
+        "- 'example': the same sentence rewritten with your first replacement, changing nothing else except spelling mistakes. "
+        "For a link, you may join it to the sentence next to it, using only the student's ideas;",
+        "- 'fits': read your example again as a strict teacher. Write 'yes' only if it is true, makes sense and sounds natural. "
+        "Otherwise write 'no', or better, choose a different suggestion.",
+        "If the writing does not have enough places to improve, give fewer than 3. Be kind and never criticise the student.",
         "",
         'Return ONLY JSON in this shape:\n'
-        '{"upgrades": [{"kind": "<' + "|".join(k for k in KINDS if limits[k]) + '>", "sentence": "<their exact sentence>", '
+        '{"upgrades": [{"kind": "<' + "|".join(kinds) + '>", "sentence": "<their exact sentence>", '
         '"wrote": "<their exact words>", "better": ["<best>", "<another>"], "why": "<short reason or meaning>", '
-        '"example": "<their sentence, improved>"}]}',
+        '"example": "<their sentence, improved>", "fits": "<yes|no>"}]}',
         "Inside text values use single quotes, never double quotes. No markdown.",
     ]
     if personal_instruction:
@@ -127,17 +125,25 @@ def _swap(sentence, wrote, new):
     return out if n else ""
 
 
+def _built_from(example, low):
+    """Is the example made from the child's own words, not a new made-up sentence?"""
+    words = re.findall(r"[a-z']+", _plain(example))
+    return bool(words) and sum(_in_text(w, low) for w in words) >= 0.6 * len(words)
+
+
 def clean_vocab_coach(raw, writing_text, genre=""):
     """Keep only suggestions that really improve this child's writing. Returns {"upgrades": [...]}, never raises."""
     rows = raw.get("upgrades") if isinstance(raw, dict) else None
-    limits, low = _limits(genre), _plain(writing_text)
+    kinds, low = _kinds(genre), _plain(writing_text)
     own = _sentences(writing_text)
     out, seen = [], set()
     for row in (rows if isinstance(rows, list) else []):
-        if not isinstance(row, dict):
-            continue
+        if len(out) >= MAX_UPGRADES:
+            break
+        if not isinstance(row, dict) or str(row.get("fits") or "").strip().lower().startswith("no"):
+            continue                      # the model itself says the example doesn't work
         kind = str(row.get("kind") or "").strip().lower()
-        if kind not in KINDS or sum(u["kind"] == kind for u in out) >= limits[kind]:
+        if kind not in kinds:
             continue
         given = _plain(row.get("sentence")).strip(" .!?'")
         wrote = _clip(row.get("wrote"), 90).strip(" ,.;:!?")
@@ -156,11 +162,16 @@ def clean_vocab_coach(raw, writing_text, genre=""):
         key = (given, _plain(wrote))
         if not better or key in seen:
             continue
-        seen.add(key)
         sentence = next((s for s in own if given in _plain(s)), _clip(row.get("sentence"), 300))
         example = _clip(row.get("example"), 300)
-        if not _in_text(better[0], _plain(example)):
-            example = _swap(sentence, wrote, better[0]) if wrote and kind != "link" else ""   # a link can move in the sentence
+        usable = _in_text(better[0], _plain(example)) and _built_from(example, low)
+        if kind == "link":
+            # A linking word is only as good as its example, so the model must show it working and say that it fits.
+            if not usable or not str(row.get("fits") or "").strip().lower().startswith("yes"):
+                continue
+        elif not usable:
+            example = _swap(sentence, wrote, better[0])
+        seen.add(key)
         out.append({"kind": kind, "wrote": wrote, "better": better[:3], "why": _clip(row.get("why"), 110),
                     "sentence": _clip(sentence, 300), "example": example})
     return {"upgrades": out}
@@ -168,10 +179,8 @@ def clean_vocab_coach(raw, writing_text, genre=""):
 
 def enough_upgrades(raw, writing_text, genre=""):
     """Is a model's answer good enough to show? If not, the next model is asked. A short piece needs fewer."""
-    need = 2 if len(str(writing_text or "").split()) < 40 else 4
-    good = clean_vocab_coach(raw, writing_text, genre)["upgrades"]
-    has_term = any(u["kind"] == "term" for u in good)
-    return len(good) >= need and (has_term or need == 2 or not is_non_fiction(genre))
+    need = 2 if len(str(writing_text or "").split()) < 40 else 3
+    return len(clean_vocab_coach(raw, writing_text, genre)["upgrades"]) >= need
 
 
 # ------------------------------------------------------------------
@@ -227,16 +236,15 @@ def local_coach(writing_text, genre=""):
     return {"upgrades": out, "backup": True}
 
 
-def coach_rows(coach, genre, kind):
-    """Rows for the Vault's word table, ready to add to the child's list."""
+def coach_rows(coach, genre):
+    """Rows for the Vault's word table, best first, ready to add to the child's list."""
     rows = []
-    for u in coach.get("upgrades", []):
-        if u["kind"] != kind:
-            continue
+    for u in coach.get("upgrades", [])[:MAX_UPGRADES]:
+        kind = u["kind"]
         if u["wrote"]:
-            meaning = f"You wrote '{u['wrote']}'."
+            meaning = f"{LABELS[kind]}: you wrote '{u['wrote']}'."
         else:
-            meaning = f"Use it to start or join this sentence: '{_clip(u['sentence'], 120)}'"
+            meaning = f"{LABELS[kind]}: use it to start or join this sentence: '{_clip(u['sentence'], 120)}'"
         if u["why"]:
             meaning += f" {u['why'][:1].upper()}{u['why'][1:].rstrip('.')}."
         if len(u["better"]) > 1:
@@ -256,18 +264,15 @@ def render_vocab_coach(res, genre, award_xp=None, key_prefix="arena"):
         st.caption("Otis found these places in your writing. Try them in your next draft, and tap ➕ to keep one in your word list.")
     elif not coach.get("backup"):
         st.info("Your word choices were strong this time. Keep collecting new words in the Vocabulary Vault!")
-    for kind in KINDS:
-        rows = coach_rows(coach, genre, kind)
-        if not rows:
-            continue
-        try:
-            from vocabulary_vault import render_suggestion_table
+    rows = coach_rows(coach, genre)
+    try:
+        from vocabulary_vault import render_suggestion_table
 
-            render_suggestion_table(rows, f"{key_prefix}_coach_{kind}", award_xp, title=TITLES[kind])
-        except Exception as exc:           # an older vocabulary_vault.py without the table: plain list instead
-            print(f"[otis] vocab coach: table unavailable, using a plain list: {exc}")
-            for r in rows:
-                st.markdown(f"**{html.escape(r['text'])}** - {html.escape(r['meaning'])}  \n*{html.escape(r['example'])}*")
+        render_suggestion_table(rows, f"{key_prefix}_coach", award_xp)
+    except Exception as exc:               # an older vocabulary_vault.py without the table: plain list instead
+        print(f"[otis] vocab coach: table unavailable, using a plain list: {exc}")
+        for r in rows:
+            st.markdown(f"**{html.escape(r['text'])}** - {html.escape(r['meaning'])}  \n*{html.escape(r['example'])}*")
     if coach.get("backup"):
         st.caption("Otis was too busy to look at every sentence just now.")
         return st.button("🦉 Ask Otis to look again", key=f"{key_prefix}_coach_again")

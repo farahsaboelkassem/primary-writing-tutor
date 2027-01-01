@@ -6,7 +6,7 @@ What it does without any AI request
   idea()         a writing prompt when the child leaves the topic box empty
   guide()        "Extra Help" words and phrases for a part
 
-  coach()        word upgrades and linking phrases after marking, only as a backup when the AI can't answer
+  coach()        word upgrades (and links between steps in instructions) after marking, only as a backup when the AI can't answer
 
 Every one of these returns None when the helper isn't sure, and app.py then asks the AI as before. Marking,
 reading handwriting, a child's own topic and the AI quiz always go to the AI.
@@ -674,9 +674,11 @@ def coach(text, level, genre, subgenre):
     if not model() or not kind or level == "upper" or not readable(text):
         return None                       # older children, reports and arguments need suggestions that follow the meaning
     out = [{"kind": "word", "wrote": w["wrote"], "better": w["better"], "why": w["meaning"], "sentence": w["sentence"],
-            "example": w["example"]} for w in word_upgrades(text, 2)]
-    out += [{"kind": "link", "wrote": "", "better": [p["phrase"]], "why": "it shows your reader the order things happen",
-             "sentence": p["sentence"], "example": p["example"]} for p in link_phrases(text, level, kind, 2)]
+            "example": w["example"]} for w in word_upgrades(text, 3)]
+    # Links only for instructions, where the steps really do happen in order. In a story the helper can't tell.
+    links = link_phrases(text, level, kind, 1) if kind == "steps" else []
+    out += [{"kind": "link", "wrote": "", "better": [p["phrase"]], "why": "it shows your reader the order of the steps", "fits": "yes",
+             "sentence": p["sentence"], "example": p["example"]} for p in links]
     for item in out:
         item["example"] = re.sub(r"\bi\b(?!\.)", "I", item["example"])
     return {"upgrades": out} if out else None
