@@ -117,3 +117,11 @@ def test_batch():
     sql, problems = cr.batch_sql(batch)
     assert problems == [] and "seagull''s beak" in sql and "on conflict" in sql
     assert cr.batch_sql(batch + batch[:1])[1] and cr.batch_sql([{"kind": "nope"}])[1]
+
+
+def test_never_opens_from_the_teaser_app(monkeypatch):
+    monkeypatch.setattr(cr.st, "query_params", {"page": cr.PAGE})
+    monkeypatch.delenv("OTIS_TEASER_ONLY", raising=False)
+    assert cr.wanted()
+    monkeypatch.setenv("OTIS_TEASER_ONLY", "1")
+    assert not cr.wanted()

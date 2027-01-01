@@ -8,6 +8,7 @@ Checking a batch before it is added:   python content_review.py items.json > ins
 items.json is a list of {"kind": ..., "payload": {...}}. Problems are printed and nothing is written until they are fixed.
 """
 import json
+import os
 import random
 import re
 import sys
@@ -272,7 +273,8 @@ def take_out(db, draft):
 # The page
 # ------------------------------------------------------------------
 def wanted():
-    return st.query_params.get("page") == PAGE
+    """True when the address asks for this page. Never in the stand-alone teaser app, which sets OTIS_TEASER_ONLY."""
+    return st.query_params.get("page") == PAGE and not os.environ.get("OTIS_TEASER_ONLY")
 
 
 def _show(kind, p):
