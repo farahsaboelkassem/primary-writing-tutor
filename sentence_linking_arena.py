@@ -410,9 +410,6 @@ def render_sentence_linking_arena(
     **kwargs,
 ):
     try:
-        st.markdown("## 🏋️ Sentence & Paragraph Gym")
-        st.caption("Workout drills to upgrade choppy sentences and build stronger, better-linked paragraphs—one lesson at a time.")
-
         drills = load_drill_bank(csv_path=csv_path, supabase_client=supabase_client)
         if not drills:
             st.warning("No drills were loaded. Check your CSV or Supabase `sentence_linking_drills` table.")

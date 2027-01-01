@@ -25,9 +25,6 @@ from writing_tutor import (
     CATEGORY_COLORS,
     CATEGORY_ICONS,
     CATEGORY_LABELS,
-    FICTION_STYLES,
-    NON_FICTION_SUBGENRES,
-    PERSUASIVE_LAYOUTS,
     RUBRICS,
     SINGLE_LINE_BLOCKS,
     SKILL_TAB_INTRO,
@@ -35,15 +32,13 @@ from writing_tutor import (
     STAGE6_CODES,
     full_marks_words,
     stretch_list,
-    SUBGENRE_ICONS,
     apply_word_count_rules,
     marks_from_judgement,
     block_extra_help_prompt,
     block_feedback_prompt,
     get_blocks,
-    get_carousel_cards,
     get_checklist_items,
-    get_step_blueprint_and_wagoll,
+    get_step_help,
     piece_marking_prompt,
     quiz_prompt,
     transcription_messages,
@@ -67,6 +62,8 @@ def ilog(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
+import dojo_picker
+import rewards
 from reading_section import render_reading_section, READING_UNIVERSE_CSS
 from dictation import dictation_button, join_text
 from games_arena import render_games_arena
@@ -79,7 +76,7 @@ from settings_page import render_settings
 from next_steps import build_next_steps, render_next_steps
 from spelling_arena import SPELLING_UNIVERSE_CSS, render_spelling_arena
 from landing_page import (
-    HOME_UNIVERSE_CSS, NAV_ARENA, NAV_DOJO, NAV_GAMES, NAV_GRAMMAR, NAV_HOME, NAV_LANGUAGE, NAV_OPTIONS,
+    HOME_UNIVERSE_CSS, NAV_ARENA, NAV_DOJO, NAV_GAMES, NAV_GRAMMAR, NAV_GYM, NAV_HOME, NAV_LANGUAGE, NAV_OPTIONS,
     NAV_PROGRESS, NAV_READING, NAV_SETTINGS, NAV_SPELLING, NAV_VAULT, apply_pending_nav, go_to, render_home,
 )
 from otis_mascot import otis_face, otis_uri, render_otis_mascot
@@ -95,9 +92,7 @@ from safeguarding import (
 )
 from auth_progress import (
     render_auth_page,
-    TITLE_TIERS,
     _parse_badges,
-    badge_label,
     grant_badge,
     sign_out_student,
     get_student_dashboard_data,
@@ -298,12 +293,20 @@ hr { border-color: var(--line) !important; }
 }
 .stButton > button, .stButton > button *, .stDownloadButton > button, .stDownloadButton > button *,
 [data-testid="stFormSubmitButton"] > button, [data-testid="stFormSubmitButton"] > button * { color: #fff !important; }
+/* Everyday buttons are outlined, so the one big next step on each page stands out */
+button[data-testid="stBaseButton-secondary"], button[data-testid="stPopoverButton"] {
+  font-family: 'Baloo 2', cursive !important; font-weight: 700 !important; border-radius: 16px !important; min-height: 46px;
+  background: #fff !important; border: 2px solid var(--accent) !important; box-shadow: 0 3px 0 var(--line) !important;
+}
+button[data-testid="stBaseButton-secondary"], button[data-testid="stBaseButton-secondary"] *,
+button[data-testid="stPopoverButton"], button[data-testid="stPopoverButton"] * { color: var(--accent-dark) !important; }
+button[data-testid="stBaseButton-secondary"]:hover, button[data-testid="stPopoverButton"]:hover { background: var(--accent-soft) !important; }
 .stButton > button:hover, .stDownloadButton > button:hover, [data-testid="stFormSubmitButton"] > button:hover {
   transform: translateY(-2px) !important; filter: brightness(1.06);
   box-shadow: 0 7px 0 var(--accent-dark), 0 12px 20px rgba(20,16,60,.2) !important;
 }
 .stButton > button:active, .stDownloadButton > button:active { transform: translateY(3px) !important; box-shadow: 0 2px 0 var(--accent-dark) !important; }
-.stButton > button:disabled { background: #d8d5e7 !important; box-shadow: 0 4px 0 #bcb8cf !important; }
+.stButton > button:disabled { background: #eceaf4 !important; border-color: #dcd9e8 !important; box-shadow: none !important; transform: none !important; }
 .stButton > button:disabled, .stButton > button:disabled * { color: #7d7992 !important; }
 
 /* ---------- Choice controls ---------- */
@@ -330,7 +333,7 @@ hr { border-color: var(--line) !important; }
   transform: translateX(calc(-100% + 16px)) !important;
   transition: transform .28s cubic-bezier(.22,1,.36,1) !important;
 }
-[data-testid="stSidebar"]:hover, [data-testid="stSidebar"]:focus-within { transform: translateX(0) !important; }
+[data-testid="stSidebar"]:hover, [data-testid="stSidebar"]:has(:focus-visible) { transform: translateX(0) !important; }
 [data-testid="stSidebar"]::after {
   content: "Menu"; position: absolute; top: 50%; right: -14px; transform: translateY(-50%);
   width: 30px; height: 92px; writing-mode: vertical-rl; display: flex; align-items: center; justify-content: center;
@@ -339,7 +342,7 @@ hr { border-color: var(--line) !important; }
   border: 2px solid #fff; border-left: 0; border-radius: 0 14px 14px 0;
   box-shadow: 4px 4px 14px rgba(20,16,60,.26); cursor: pointer; transition: opacity .2s ease;
 }
-[data-testid="stSidebar"]:hover::after, [data-testid="stSidebar"]:focus-within::after { opacity: 0; pointer-events: none; }
+[data-testid="stSidebar"]:hover::after, [data-testid="stSidebar"]:has(:focus-visible)::after { opacity: 0; pointer-events: none; }
 [data-testid="stSidebarCollapseButton"], [data-testid="collapsedControl"], [data-testid="stExpandSidebarButton"], [data-testid="stSidebarHeader"] { display: none !important; }
 [data-testid="stSidebarUserContent"] { padding: 1.2rem 1.15rem 1.6rem 1.4rem !important; }
 [data-baseweb="popover"], [data-baseweb="menu"] { z-index: 999999 !important; }
@@ -357,9 +360,10 @@ hr { border-color: var(--line) !important; }
 /* Navigation list (radio restyled) */
 [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] { gap: .25rem !important; }
 [data-testid="stSidebar"] [data-testid="stRadio"] :is([role="radio"], [data-testid="stRadioOption"]) {
-  width: 100%; margin: 0; padding: .6rem .8rem !important; background: transparent !important;
+  width: 100%; margin: 0; padding: .38rem .8rem !important; background: transparent !important;
   border: 1px solid transparent !important; border-radius: 14px !important;
 }
+[data-testid="stSidebar"] [data-testid="stRadio"], [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] { width: 100%; }
 [data-testid="stSidebar"] [data-testid="stRadio"] :is([role="radio"], [data-testid="stRadioOption"]) > div:first-child:not(:has(p)) { display: none !important; }
 [data-testid="stSidebar"] [data-testid="stRadio"] :is([role="radio"], [data-testid="stRadioOption"]):hover { background: var(--accent-soft) !important; }
 [data-testid="stSidebar"] [data-testid="stRadio"] :is([role="radio"][aria-checked="true"], [data-testid="stRadioOption"][data-selected="true"]) {
@@ -387,12 +391,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, [role="radio"
   .block-container, [data-testid="stMainBlockContainer"] { padding: 1.1rem 1rem 2rem !important; border-radius: 22px; width: calc(100% - 1.5rem) !important; }
   .stTextArea textarea { font-size: 1.2rem !important; padding-left: 56px !important; }
   .uni-hero { flex-wrap: wrap; }
+  .hero-banner { padding: .7rem .9rem; } .hero-banner p { display: none; }
 }
 
 /* ---------- This app's own components, in the section colours ---------- */
 .hero-banner {
   position: relative; overflow: hidden; display: flex; align-items: center; gap: 1.1rem;
-  padding: 1.15rem 1.4rem; margin: 0 0 1.4rem; border-radius: 22px; color: #fff;
+  padding: .7rem 1.2rem; margin: 0; border-radius: 22px; color: #fff;
   background: linear-gradient(120deg, var(--hero-a), var(--hero-b));
   box-shadow: 0 10px 24px rgba(20,16,60,.20);
 }
@@ -400,7 +405,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, [role="radio"
   content: ""; position: absolute; right: -50px; top: -70px; width: 240px; height: 240px;
   border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.28), transparent 68%); pointer-events: none;
 }
-.hero-banner h1 { margin: 0 !important; font-size: clamp(1.55rem, 3vw, 2.1rem) !important; color: #fff !important; line-height: 1.1; }
+.hero-banner h1 { margin: 0 !important; padding: 0 !important; font-size: clamp(1.55rem, 3vw, 2.1rem) !important; color: #fff !important; line-height: 1.1; }
 .hero-banner p { margin: .25rem 0 0 0 !important; font-size: 1rem; color: rgba(255,255,255,.94) !important; line-height: 1.4; }
 .adventure-card {
   background: #fff; border: 1.5px solid var(--line); border-left: 6px solid var(--accent); border-radius: 18px;
@@ -417,15 +422,24 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, [role="radio"
   padding: .35rem .7rem; margin: .2rem .25rem .2rem 0; font-weight: 800; font-size: .88rem; color: var(--ink) !important;
 }
 .wagoll-box { background: var(--accent-soft); border-left: 5px solid var(--accent); padding: .75rem 1rem; border-radius: 12px; margin: .5rem 0; }
-.rule-carousel-card {
-  background: #fff; border: 1.5px solid var(--line); border-radius: 16px; padding: .95rem 1rem; min-height: 155px;
-  box-shadow: 0 4px 12px rgba(40,34,90,.07); margin: .35rem 0 .5rem 0;
+.idea-line { background: #fffaf0; border: 2px dashed #e6c66a; border-radius: 16px; padding: .6rem 1rem; margin: .1rem 0 .4rem; font-size: 1.05rem; line-height: 1.45; }
+.part-title { font-family: 'Baloo 2', cursive; font-weight: 800; font-size: 1.45rem; line-height: 1.2; color: var(--ink); margin-bottom: -.4rem; }
+.whole-piece { white-space: pre-wrap; font-family: 'Patrick Hand', cursive; font-size: 1.3rem; line-height: 1.7; color: #292744; }
+.st-key-banner { position: relative; margin-bottom: .6rem; }
+.st-key-banner .st-key-banner_home { position: absolute; right: 1rem; top: 50%; transform: translateY(-50%); width: auto !important; z-index: 2; }
+.st-key-dojo_tools, .st-key-arena_tools { align-items: center; gap: .6rem !important; }
+.st-key-dojo_tools > :has(iframe), .st-key-arena_tools > :has(iframe) { width: 165px !important; flex: none !important; }
+.st-key-dojo_tools [class*="st-key-save_work_"], .st-key-dojo_tools [class*="st-key-save_work_"] * { width: auto !important; }
+.st-key-dojo_parts { gap: .5rem !important; }
+.st-key-dojo_parts button { min-height: 40px !important; padding: .25rem .9rem !important; box-shadow: none !important; transform: none !important; }
+@media (max-width: 700px) {
+  .st-key-banner .st-key-banner_home button { width: 44px !important; padding: 0 .65rem !important; letter-spacing: 1em; overflow: hidden; justify-content: flex-start; white-space: nowrap; }
+  .hero-banner h1 { padding-right: 3.2rem !important; font-size: 1.35rem !important; }
+  .st-key-dojo_parts { flex-wrap: nowrap !important; overflow-x: auto; padding-bottom: .3rem; } .st-key-dojo_parts > * { flex: none !important; }
+  .st-key-dojo_bar [data-testid="stColumn"], .st-key-dojo_go [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 calc(50% - .5rem) !important; }
+  .st-key-dojo_bar [data-testid="stColumn"]:nth-child(2) { order: 3; flex-basis: 100% !important; }
+  .st-key-dojo_go [data-testid="stColumn"]:first-child { flex-basis: 100% !important; }
 }
-.rule-carousel-kicker {
-  display: inline-block; background: var(--accent); color: #fff; font-weight: 800; font-size: .76rem;
-  padding: .16rem .55rem; border-radius: 999px; margin-bottom: .45rem;
-}
-.rule-carousel-body { font-size: .98rem; line-height: 1.45; color: var(--ink); font-weight: 600; }
 /* Orange written directly into the page markup follows the section colour instead */
 [style*="#FF6F00"], [style*="#ff6f00"], [style*="#B25200"] { color: var(--accent-dark) !important; }
 /* Sidebar sections */
@@ -707,6 +721,15 @@ UNIVERSE_CSS["Game"] = """
 }
 """
 
+UNIVERSE_CSS["Paragraph Gym"] = """
+:root { --accent:#2563a8; --accent-light:#3b82c9; --accent-dark:#1b4a80; --accent-soft:#e7f1fb; --hero-a:#1b4a80; --hero-b:#2fa4b8; }
+.stApp { background: linear-gradient(180deg, #16355f 0%, #2563a8 45%, #58b7c9 80%, #d8f3ee 100%) !important; }
+"""
+UNIVERSE_CSS["Settings"] = """
+:root { --accent:#4b5a75; --accent-light:#63749a; --accent-dark:#35415a; --accent-soft:#eef1f7; --hero-a:#35415a; --hero-b:#63749a; }
+.stApp { background: linear-gradient(180deg, #35415a 0%, #7f8fb0 60%, #d9dfeb 100%) !important; }
+"""
+
 
 def accent_for(nav_choice):
     """The accent colour of a section's theme, for its button on the Home screen."""
@@ -866,18 +889,18 @@ def _failure_reason(errors):
     """The likeliest cause, in plain words, from what the AI service said."""
     low = " ".join(errors).lower()
     if "per-day" in low:
-        return "the free AI allowance for today is used up. It starts again at midnight UTC."
+        return "today's free marking allowance is used up. It starts again at midnight UTC."
     if "data policy" in low or "guardrail" in low:
-        return "the privacy settings on the OpenRouter account are blocking the free AI models."
+        return "the privacy settings on the OpenRouter account are blocking the free marking service."
     if "402" in low:
         return "the OpenRouter account balance needs looking at."
     if "429" in low or "rate" in low and "limit" in low:
-        return "the free AI models are too busy right now."
+        return "the marking service is too busy right now."
     if "timed out" in low or "time budget" in low:
-        return "the free AI models were too slow to answer."
+        return "the marking service was too slow to answer."
     if "unreadable" in low or "empty response" in low:
-        return "the free AI models answered, but not in a way the app could use."
-    return "the AI service could not be reached. The app's logs have the details."
+        return "the marking service answered, but not in a way the app could use."
+    return "the marking service could not be reached. The app's logs have the details."
 
 
 def _ask_one_model(target, messages, max_tokens, temperature, seconds, as_json):
@@ -977,7 +1000,7 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
     if not targets:
         print("[otis] no API keys configured (checked OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY)")
         raise AIError("Otis can't reach its helper right now. Please tell your teacher or parent.",
-                      "no AI key was found in the app's secrets (OPENROUTER_API_KEY).")
+                      "no marking key was found in the app's secrets (OPENROUTER_API_KEY).")
 
     errors = []
     auth_failures = 0
@@ -1013,7 +1036,7 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
     if auth_failures == len(targets):
         print("[otis] all configured providers rejected their API keys")
         raise AIError("Otis can't reach its helper right now. Please tell your teacher or parent.",
-                      "the AI key in the app's secrets was refused. It may be mistyped, expired or deleted.")
+                      "the marking key in the app's secrets was refused. It may be mistyped, expired or deleted.")
 
     ilog("[otis] every configured provider/model failed: " + " || ".join(errors))
     raise AIError("Otis is very busy right now. Please try again in a moment.", _failure_reason(errors))
@@ -1225,25 +1248,24 @@ def safe_log_activity(*args, **kwargs):
         return False
 
 
-def level_info(xp):
-    """(rank, % of the way to the next rank, XP needed for it or None at the top). Same ranks as the student's account."""
-    rank, floor, ceiling = TITLE_TIERS[0][1], 0, None
-    for threshold, title in TITLE_TIERS:
-        if xp >= threshold:
-            rank, floor = title, threshold
-        else:
-            ceiling = threshold
-            break
-    if ceiling is None:
-        return rank, 100, None
-    return rank, int((xp - floor) / (ceiling - floor) * 100), ceiling
-
-
-def badge_labels():
-    """Every badge to show: the ones saved in the account, then any earned this visit that could not be saved."""
-    account = [badge_label(b) for b in _parse_badges((st.session_state.get("student_profile") or {}).get("badges"))]
-    saved = {re.sub(r"^\W+", "", label) for label in account}
-    return account + [b for b in st.session_state["badges"] if re.sub(r"^\W+", "", b) not in saved]
+def celebrate():
+    """Otis cheers for a new level and new badges. Runs at the end of the page, so nothing earned on it is missed."""
+    me = st.session_state.get("student_profile") or {}
+    badges = [b for b in _parse_badges(me.get("badges")) if isinstance(b, dict)]
+    xp = int(st.session_state.get("xp", 0))
+    now = {"who": me.get("student_id"), "level": rewards.level_number(xp), "badges": [b.get("id") for b in badges]}
+    seen = st.session_state.get("_celebrated")
+    st.session_state["_celebrated"] = now
+    if not seen or seen["who"] != now["who"]:
+        return                            # just signed in: nothing new yet
+    if now["level"] > seen["level"]:
+        st.balloons()
+        st.toast(f"**Level {now['level']}!** You are now a {rewards.rank_for(xp)}.", icon="🎉")
+    new = [b for b in badges if b.get("id") not in seen["badges"]]
+    for b in new[:3]:
+        st.toast(f"New badge: **{b.get('name')}**", icon="🏅")
+    if len(new) > 3:
+        st.toast(f"And {len(new) - 3} more new badges! See them all in Progress & Badges.", icon="🏅")
 
 
 def personal_instruction():
@@ -1432,52 +1454,6 @@ def render_otis_bubble(message, mood="🦉"):
     )
 
 
-def render_rule_carousel(subgenre: str, age_band: str):
-    """Click-through carousel showing genre rules and framework tips without hover popovers."""
-    cards = get_carousel_cards(subgenre, age_band)
-    # Skills repeat the same tip for every tab, so show each tip once
-    cards = list({tip: (title, tip) for title, tip in reversed(cards)}.values())[::-1]
-    if subgenre == "Problem & Conflict Starters":
-        cards = [("Paragraph recipe", tip) for _, tip in cards]
-    if not cards:
-        return
-
-    safe_key = re.sub(r"[^a-zA-Z0-9_]", "_", f"{subgenre}_{age_band}")
-    idx_key = f"rule_idx_{safe_key}"
-    if idx_key not in st.session_state:
-        st.session_state[idx_key] = 0
-
-    total = len(cards)
-    idx = st.session_state[idx_key] % total
-    title, tip = cards[idx]
-
-    st.markdown("#### 🧭 Genre Rulebook")
-    st.markdown(
-        f"""
-        <div class="rule-carousel-card">
-            <div class="rule-carousel-kicker">{title} &nbsp;•&nbsp; {idx + 1}/{total}</div>
-            <div class="rule-carousel-body">{tip}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    c_prev, c_mid, c_next = st.columns([1, 1.4, 1])
-    with c_prev:
-        if st.button("◀ Prev", key=f"prev_{safe_key}", use_container_width=True):
-            st.session_state[idx_key] = (idx - 1) % total
-            st.rerun()
-    with c_mid:
-        st.markdown(
-            f"<div style='text-align:center;font-weight:700;font-size:0.85rem;padding-top:0.45rem;color:#B25200;'>Card {idx + 1} of {total}</div>",
-            unsafe_allow_html=True,
-        )
-    with c_next:
-        if st.button("Next ▶", key=f"next_{safe_key}", use_container_width=True):
-            st.session_state[idx_key] = (idx + 1) % total
-            st.rerun()
-
-
 def render_block_checklist(subgenre: str, age_band: str, target_blocks):
     """Tick-box checklist for one writing step.
 
@@ -1491,7 +1467,6 @@ def render_block_checklist(subgenre: str, age_band: str, target_blocks):
         return
 
     ticks = st.session_state.setdefault("block_ticks", set())
-    st.markdown("**✅ Tick each one as you go:**")
     for key, label in items:
         if st.checkbox(label, value=key in ticks, key=f"w_{key}"):
             ticks.add(key)
@@ -1516,7 +1491,7 @@ def render_block_checklist(subgenre: str, age_band: str, target_blocks):
 # The lessons live in language_lessons.py and grammar_lessons.py (same folder as this file).
 # Both sections share one screen design, which lives in lesson_hub.py.
 # ------------------------------------------------------------------
-from story_dice import clear_story_dice, current_dice, render_dice_bonus, render_story_dice, score_dice_bonus
+from story_dice import clear_story_dice, current_dice, render_dice_bonus, render_story_dice, score_dice_bonus, story_dice_ready
 from lesson_hub import render_hub
 from question_bank import bank_questions, bank_record
 from vocabulary_vault import render_vocabulary_vault, render_guide_extras
@@ -1591,62 +1566,71 @@ if teaser:
     age_band = st.session_state["age_band"] = normalise_band(profile.get("grade_level"))
 else:
     with st.sidebar:
-        st.markdown(f"**Student:** {profile['display_name']}")
-        if st.button("Sign Out", use_container_width=True):
-            end_session()
-            sign_out_student()
-            st.rerun()
-
-        st.divider()
-
-        st.markdown("## 🦉 Writer Profile")
-        student_name = st.text_input(
-            "Your Name",
-            value=st.session_state["student_name"],
-            placeholder="e.g., Maya or Leo",
-        )
-        if student_name != st.session_state["student_name"]:
-            st.session_state["student_name"] = student_name
+        xp_panel = st.empty()  # name, level and XP: filled in at the very end of the page, so it always shows the latest
 
         # Older accounts saved "Grades 1-3" or "Grades 4-6". Move them to the closest new stage, then ask once.
         st.session_state["age_band"] = normalise_band(st.session_state["age_band"])
-        age_band = st.selectbox(
-            "Your School Stage",
-            AGE_BANDS,
-            index=AGE_BANDS.index(st.session_state["age_band"]),
-            on_change=lambda: st.session_state.update(stage_confirmed=True),
-        )
-        st.session_state["age_band"] = age_band
         if not st.session_state.get("stage_confirmed"):
-            st.info(f"Are you in **{age_band}**? If not, pick your grades above.")
+            st.info(f"Are you in **{st.session_state['age_band']}**? If not, pick your grades in **About me** below.")
             if st.button("✅ Yes, that's me", key="stage_confirm_btn", use_container_width=True):
                 st.session_state["stage_confirmed"] = True
                 st.rerun()
 
-        xp_panel = st.empty()  # filled in at the very end of the page, so it always shows the latest XP
-
-        st.markdown("---")
         apply_pending_nav()
         drop_invalid_choice("nav_choice", NAV_OPTIONS)
-        nav = st.radio("Choose Your Adventure", NAV_OPTIONS, key="nav_choice")
+        nav = st.radio("Where to?", NAV_OPTIONS, key="nav_choice", label_visibility="collapsed")
+
+        save_slot = st.container()
+        with st.expander("🙂 About me"):
+            st.session_state["student_name"] = st.text_input(
+                "What should Otis call you?", value=st.session_state["student_name"], placeholder="e.g., Maya or Leo")
+            age_band = st.selectbox(
+                "Your school stage",
+                AGE_BANDS,
+                index=AGE_BANDS.index(st.session_state["age_band"]),
+                on_change=lambda: st.session_state.update(stage_confirmed=True),
+            )
+            st.session_state["age_band"] = age_band
+        if st.button("Sign out", use_container_width=True):
+            end_session()
+            sign_out_student()
+            st.rerun()
 
 st.markdown(universe_css_for(nav), unsafe_allow_html=True)
 
 # ------------------------------------------------------------------
-# Hero Header
+# Banner: where you are, one line on what to do here, and the way back to the map
 # ------------------------------------------------------------------
-st.markdown(
-    f"""
-    <div class="hero-banner">
-        {otis_face("4.6rem")}
-        <div>
-            <h1>The Writing Adventure</h1>
-            <p>Build bold stories, sharpen facts, and earn stars with Otis your writing coach!</p>
+BANNERS = {
+    NAV_HOME: ("The Writing Adventure", "Build bold stories, sharpen facts, and earn stars with Otis your writing coach!"),
+    NAV_DOJO: ("The Writing Dojo", "Write one part at a time. Otis can check each part with you."),
+    NAV_ARENA: ("Marking Arena", "Put your writing in the box. Otis will tell you what is great and what to try next."),
+    NAV_READING: ("Reading", "Practise one reading skill at a time, or build a mock exam to test them all."),
+    NAV_VAULT: ("Vocabulary Vault", "Collect words and phrases, sort them into your own lists, then test yourself."),
+    NAV_GRAMMAR: ("Grammar & Punctuation", "Choose a topic, pick a lesson, then practise to earn XP."),
+    NAV_LANGUAGE: ("Language Arts", "Read a short lesson, then practise with quick questions to earn XP."),
+    NAV_GYM: ("Sentence & Paragraph Gym", "Quick drills that turn choppy sentences into smooth, strong paragraphs."),
+    NAV_SPELLING: ("Spelling & Phonics", "Learn a spelling rule, then try the practice drill."),
+    NAV_GAMES: ("Game Arena", "Pick a game, practise your skills and win bonus XP."),
+    NAV_PROGRESS: ("Progress & Badges", "See your level, your badges and everything you have written."),
+    NAV_SETTINGS: ("Settings", "This page is for a parent, carer or teacher."),
+}
+banner_title, banner_line = BANNERS[NAV_HOME] if teaser else BANNERS.get(nav, BANNERS[NAV_HOME])
+with st.container(key="banner"):
+    st.markdown(
+        f"""
+        <div class="hero-banner">
+            {otis_face("3.6rem")}
+            <div>
+                <h1>{html.escape(banner_title)}</h1>
+                <p>{html.escape(banner_line)}</p>
+            </div>
         </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+        """,
+        unsafe_allow_html=True,
+    )
+    if not teaser and nav != NAV_HOME:
+        st.button("🗺️ Map", key="banner_home", on_click=go_to, args=(NAV_HOME,))
 
 # Otis waits in the lower right corner of the screen. Keep this out of the sidebar, or he slides away with the menu.
 if not teaser:          # his buttons lead to the other sections
@@ -1666,7 +1650,7 @@ if nav == NAV_HOME:
         {
             "age_band": age_band,
             "xp": st.session_state.get("xp", 0),
-            "level_info": level_info,
+            "level_info": rewards.level_info,
             "accent": accent_for,
             "otis_img": otis_uri(140, face=True),
             "dashboard": get_student_dashboard_data,
@@ -1674,105 +1658,56 @@ if nav == NAV_HOME:
     )
 
 elif nav == NAV_DOJO:
-    render_otis_bubble(
-        "Pick a style, brainstorm a topic, and build your piece one step at a time. "
-        "When you're happy, send the whole piece straight to the Marking Arena!"
-    )
+    pick = dojo_picker.current_pick()
+    if not pick and not st.session_state.get("_dojo_asked"):
+        dojo_picker.open_picker()         # first visit: ask straight away
+    st.session_state["_dojo_asked"] = True
+    dojo_picker.picker_if_asked()
 
-    col_g1, col_g2, col_g3 = st.columns([1.2, 1.5, 1.3])
-    with col_g1:
-        drop_invalid_choice("dojo_genre", ["Fiction", "Non-Fiction"])
-        genre = st.radio("1. Writing World", ["Fiction", "Non-Fiction"], horizontal=True, key="dojo_genre")
-    with col_g2:
-        if genre == "Non-Fiction":
-            drop_invalid_choice("dojo_nf_cat", list(NON_FICTION_SUBGENRES.keys()))
-            nf_category = st.selectbox("2. Text Category", list(NON_FICTION_SUBGENRES.keys()), key="dojo_nf_cat")
-            nf_key = "dojo_nf_type_" + re.sub(r"[^a-zA-Z0-9]", "_", nf_category)
-            drop_invalid_choice(nf_key, NON_FICTION_SUBGENRES[nf_category])
-            subgenre = st.selectbox("3. Text Type", NON_FICTION_SUBGENRES[nf_category], key=nf_key)
-            if subgenre == "Biography/Autobiography":
-                drop_invalid_choice("dojo_bio", ["Autobiography", "Biography"])
-                bio_choice = st.radio("Focus", ["Autobiography", "Biography"], horizontal=True, key="dojo_bio")
-                subgenre = bio_choice
-            elif subgenre == "Persuasive Writing":
-                drop_invalid_choice("dojo_layout", PERSUASIVE_LAYOUTS)
-                layout_choice = st.selectbox("Persuasive Format", PERSUASIVE_LAYOUTS, key="dojo_layout")
-                subgenre = f"Persuasive Writing::{layout_choice}"
-        else:
-            drop_invalid_choice("dojo_fic_cat", list(FICTION_STYLES.keys()))
-            fic_category = st.selectbox("2. Story Category", list(FICTION_STYLES.keys()), key="dojo_fic_cat")
-            fic_key = "dojo_fic_type_" + re.sub(r"[^a-zA-Z0-9]", "_", fic_category)
-            drop_invalid_choice(fic_key, FICTION_STYLES[fic_category])
-            subgenre = st.selectbox("3. Story Style / Skill", FICTION_STYLES[fic_category], key=fic_key)
-
-    clean_subgenre = subgenre.replace("::", " — ")
-    icon = SUBGENRE_ICONS.get(subgenre.split("::")[0], "✨")
-    with col_g3:
-        st.markdown(
-            f'<div class="adventure-card" style="text-align:center;">'
-            f'<div style="font-size:2rem;">{icon}</div>'
-            f'<b>{clean_subgenre}</b><br><span style="font-size:0.85rem;">{age_band}</span></div>',
-            unsafe_allow_html=True,
-        )
-
-    blocks = get_blocks(subgenre)
-    state_prefix = re.sub(r"[^a-zA-Z0-9_]", "_", f"{genre}_{subgenre}")
-
-    # Story Dice: genre vocabulary to roll and use (fiction genres only, not the single-skill styles).
-    if genre == "Fiction" and fic_category == "Genres":
-        render_story_dice(subgenre, age_band, client=get_db())
-    else:
+    if not pick:
         clear_story_dice()
+        st.markdown("### ✏️ Ready to write?")
+        st.button("✏️ Choose what to write", key="dojo_choose", type="primary", on_click=dojo_picker.open_picker)
 
-    # How does the student want to write it? Guided blocks, or a Madlib (templates from Supabase).
-    # Madlibs exist for the genres only, not for the single-skill practice styles.
-    GUIDED_MODE, MADLIB_MODE = "🧱 Guided, block by block", "🎲 Madlib"
-    is_skill = (nf_category if genre == "Non-Fiction" else fic_category) == "Skills"
-    is_problem = subgenre == "Problem & Conflict Starters"
-    madlib_ok = not is_skill
-    dojo_mode = GUIDED_MODE
-    if madlib_ok:
-        drop_invalid_choice("dojo_mode", [GUIDED_MODE, MADLIB_MODE])
-        dojo_mode = st.radio(
-            "4. How do you want to write it?",
-            [GUIDED_MODE, MADLIB_MODE],
-            horizontal=True,
-            key="dojo_mode",
+    elif pick.get("gaps"):
+        clear_story_dice()
+        st.button(f"{dojo_picker.icon_for(pick['subgenre'])} {dojo_picker.name_for(pick['subgenre'])}  ▾",
+                  key="dojo_change", on_click=dojo_picker.open_picker)
+        render_madlib(
+            pick["subgenre"],
+            age_band,
+            db=get_db(),
+            student_id=profile["student_id"],
+            award_xp=award_xp,
+            on_care=lambda blocked: _log_care(blocked, "Writing Dojo"),
         )
 
-    if dojo_mode == MADLIB_MODE:
-        ml_left, ml_right = st.columns([2.25, 1.05], gap="large")
-        with ml_right:
-            render_rule_carousel(subgenre, age_band)
-        with ml_left:
-            render_madlib(
-                subgenre,
-                age_band,
-                db=get_db(),
-                student_id=profile["student_id"],
-                award_xp=award_xp,
-                on_care=lambda blocked: _log_care(blocked, "Writing Dojo"),
-            )
     else:
-        # Problem starters give a prompt inside each tab instead
-        title, writing_prompt_text = f"My {clean_subgenre}", ""
-        if not is_problem:
-            # 1. Whole-piece Prompt Generator (at the top before sections)
-            st.markdown("### 💡 Writing Prompt")
-            topic_col, btn_col = st.columns([2.2, 1])
-            with topic_col:
-                user_topic = st.text_input(
-                    "Optional topic idea (or leave blank for a surprise!)",
-                    placeholder="e.g., school library upgrade, local park clean-up, lost treasure...",
-                    key=f"topic_{state_prefix}",
-                )
-            with btn_col:
-                st.markdown("<div style='height:1.75rem;'></div>", unsafe_allow_html=True)
-                gen_prompt_btn = st.button("✨ Generate Writing Prompt", type="primary", use_container_width=True)
+        genre, subgenre = pick["genre"], pick["subgenre"]
+        clean_subgenre = subgenre.replace("::", " — ")
+        blocks = get_blocks(subgenre)
+        state_prefix = dojo_picker.state_prefix(genre, subgenre)
+        is_skill = dojo_picker.is_skill(subgenre)
+        is_problem = subgenre == "Problem & Conflict Starters"
+        choose_one = subgenre in SKILL_TAB_INTRO       # separate methods to try, not parts of one piece
 
+        # One line above the writing: what it is, what it's about, and an idea if they want one.
+        title, writing_prompt_text, user_topic = f"My {clean_subgenre}", "", ""
+        with st.container(key="dojo_bar"):
+            kind_col, topic_col, btn_col = st.columns([1.5, 2, 1.3], vertical_alignment="bottom")
+            kind_col.button(f"{dojo_picker.icon_for(subgenre)} {dojo_picker.name_for(subgenre)}  ▾", key="dojo_change",
+                            use_container_width=True, on_click=dojo_picker.open_picker)
+            gen_prompt_btn = False
+            if not is_problem:                         # story problems come with their own prompt
+                user_topic = topic_col.text_input(
+                    "What is it about?", placeholder="My idea, or leave it blank", max_chars=120,
+                    key=f"topic_{state_prefix}", label_visibility="collapsed",
+                )
+                gen_prompt_btn = btn_col.button("✨ Idea for me", key="dojo_idea", use_container_width=True)
+        if not is_problem:
             whole_prompt_key = f"whole_prompt_{state_prefix}"
             if gen_prompt_btn:
-                with st.spinner("Otis is crafting your writing prompt..."):
+                with st.spinner("Otis is thinking of an idea..."):
                     try:
                         idea = call_json(
                             whole_prompt_idea_prompt(genre, subgenre, age_band, user_topic),
@@ -1783,18 +1718,12 @@ elif nav == NAV_DOJO:
                         award_xp(5)
                     except Exception as exc:
                         st.error(friendly_error(exc))
-
             current_idea = st.session_state.get(whole_prompt_key)
             if current_idea:
                 title = current_idea.get("topic", user_topic.strip() or f"My {clean_subgenre}")
                 writing_prompt_text = current_idea.get("writing_prompt", "")
                 st.markdown(
-                    f"""
-                    <div class="adventure-card" style="background:#FFFDF7;">
-                        <div class="step-pill">Topic: {title}</div>
-                        <div style="font-size:1.05rem;font-weight:700;margin-top:0.25rem;">📝 {writing_prompt_text}</div>
-                    </div>
-                    """,
+                    f'<div class="idea-line">💡 <b>{html.escape(str(title))}.</b> {html.escape(str(writing_prompt_text))}</div>',
                     unsafe_allow_html=True,
                 )
             else:
@@ -1824,204 +1753,183 @@ elif nav == NAV_DOJO:
                 })
                 idx += 1
 
-        # Main 2-column layout: Left = Guided Writing Steps, Right = Genre Rulebook Carousel
-        main_left, main_right = st.columns([2.25, 1.05], gap="large")
+        # Only one part is on screen. Keep the others' words (Streamlit drops the state of boxes it does not draw).
+        slugs = [re.sub(r"[^a-zA-Z0-9_]", "_", f"{state_prefix}_step_{n}") for n in range(len(grouped_steps))]
+        for slug in slugs:
+            if f"draft_{slug}" in st.session_state:
+                st.session_state[f"draft_{slug}"] = st.session_state[f"draft_{slug}"]
+        names = [g["label"].split(":", 1)[-1].strip() for g in grouped_steps]
+        written = [bool(str(st.session_state.get(f"draft_{slug}") or "").strip()) for slug in slugs]
+        part_key = f"dojo_part_{state_prefix}"
+        i = st.session_state.get(part_key)
+        if i not in range(len(names)):
+            i = 0
 
-        with main_right:
-            render_rule_carousel(subgenre, age_band)
+        def turn_to(n):
+            st.session_state[part_key] = n
 
-        with main_left:
-            st.markdown("### 🧱 Build Your Piece Step by Step")
-            draft_parts = []
-            active = 0
-            if is_skill:
-                # Keep drafts in hidden tabs (Streamlit drops the state of widgets it does not draw)
-                slugs = [re.sub(r"[^a-zA-Z0-9_]", "_", f"{state_prefix}_step_{n}") for n in range(len(grouped_steps))]
-                for slug in slugs:
-                    if f"draft_{slug}" in st.session_state:
-                        st.session_state[f"draft_{slug}"] = st.session_state[f"draft_{slug}"]
-                st.info(SKILL_TAB_INTRO.get(subgenre, "Practise **one part at a time**. These parts work together."))
-                names = [g["label"].split(":", 1)[-1].strip() for g in grouped_steps]
-                tab_key = f"skill_tab_{state_prefix}"
-                drop_invalid_choice(tab_key, list(range(len(names))))
-                active = st.radio(
-                    "Choose one to practise", list(range(len(names))),
-                    format_func=lambda n: names[n], horizontal=True, key=tab_key,
-                )
-                # Parts that work together still go to the Marking Arena as one piece
-                if subgenre not in SKILL_TAB_INTRO:
-                    draft_parts = [
-                        (grouped_steps[n]["label"], st.session_state.get(f"draft_{slug}", ""))
-                        for n, slug in enumerate(slugs) if n != active
-                    ]
-            for i, step in enumerate(grouped_steps):
-                if is_skill and i != active:
-                    continue
-                step_label = step["label"]
-                target_blocks = step["blocks"]
-                is_merged = step["merged"]
-                step_slug = re.sub(r"[^a-zA-Z0-9_]", "_", f"{state_prefix}_step_{i}")
-                guide_key = f"guide_{step_slug}"
-                text_key = f"draft_{step_slug}"
-                fb_key = f"fb_{step_slug}"
+        if choose_one:
+            st.markdown("**Choose one to practise**")
+        with st.container(key="dojo_parts", horizontal=True):
+            for n, name in enumerate(names):
+                mark = "✅" if written[n] else "" if choose_one else f"{n + 1}"
+                st.button(f"{mark} {name}".strip(), key=f"part_{slugs[n]}", type="primary" if n == i else "secondary",
+                          on_click=turn_to, args=(n,))
 
-                blueprint_explanation, builtin_wagoll = get_step_blueprint_and_wagoll(
-                    subgenre, step_label, age_band
-                )
+        step_label, target_blocks = grouped_steps[i]["label"], grouped_steps[i]["blocks"]
+        step_slug = slugs[i]
+        guide_key = f"guide_{step_slug}"
+        text_key = f"draft_{step_slug}"
+        fb_key = f"fb_{step_slug}"
+        pill = names[i]
+        blueprint, question, example = get_step_help(subgenre, step_label, age_band)
 
-                with st.container():
-                    pill = step_label.split(":", 1)[-1].strip() if is_skill else f"Part {i + 1} • {step_label}"
-                    st.markdown(f'<div class="step-pill">{pill}</div>', unsafe_allow_html=True)
+        if is_problem:
+            turn_key = f"turn_{step_slug}"
+            story_genre, writing_prompt_text = get_problem_prompt(step_label, st.session_state.get(turn_key, 0))
+            title = f"{pill} ({story_genre})"
+            p_col, new_col = st.columns([4, 1.3], vertical_alignment="center")
+            p_col.markdown(f'<div class="idea-line">📝 <b>{html.escape(story_genre)}:</b> {html.escape(writing_prompt_text)}</div>',
+                           unsafe_allow_html=True)
+            new_col.button("🎲 New prompt", key=f"new_{step_slug}", use_container_width=True,
+                           on_click=lambda: st.session_state.update({turn_key: st.session_state.get(turn_key, 0) + 1}))
 
-                    if is_problem:
-                        turn_key = f"turn_{step_slug}"
-                        if st.button("🎲 New prompt", key=f"new_{step_slug}"):
-                            st.session_state[turn_key] = st.session_state.get(turn_key, 0) + 1
-                        story_genre, writing_prompt_text = get_problem_prompt(
-                            step_label, st.session_state.get(turn_key, 0)
-                        )
-                        title = f"{pill} ({story_genre})"
-                        st.info(f"📝 **{story_genre}:** {writing_prompt_text}")
+        # The writing box comes first on the page. It is filled in after the microphone, which adds to its words.
+        box = st.container(key="dojo_box")
+        with st.container(key="dojo_tools", horizontal=True):
+            spoken = dictation_button(step_slug, show_hint=False)
+            with st.popover("💡 Show me how", key=f"how_{step_slug}"):
+                st.markdown(f'<div class="wagoll-box"><b>🌟 An example</b><br>{example}</div>', unsafe_allow_html=True)
+                st.markdown(f"**How it works:** {blueprint}")
+            words_clicked = st.button("✨ Word ideas", key=f"btn_guide_{step_slug}")
+            with st.popover("✅ My checklist", key=f"ticks_{step_slug}"):
+                render_block_checklist(subgenre, age_band, target_blocks)
+            if genre == "Fiction" and not is_skill:
+                if story_dice_ready(subgenre, get_db()):
+                    with st.popover("🎲 Story Dice", key="dojo_dice"):
+                        render_story_dice(subgenre, age_band, client=get_db())
+                else:
+                    clear_story_dice()
+            else:
+                clear_story_dice()
+            save_button(f"dojo_{step_slug}", "💾 Save")
+        if spoken:
+            st.session_state[text_key] = join_text(st.session_state.get(text_key, ""), spoken)
+        with box:
+            st.markdown(f'<div class="part-title">{html.escape(pill)}</div>', unsafe_allow_html=True)
+            part_text = st.text_area(question.replace("**", ""), key=text_key, height=330, placeholder="Start writing here...")
 
-                    # 1. Built-in concise Blueprint Schema explanation + leading question (0 AI tokens)
-                    st.markdown(f"🧭 **Blueprint:** {blueprint_explanation}")
+        check_col, back_col, next_col = st.container(key="dojo_go").columns([2, 1, 1])
+        check_clicked = check_col.button("🦉 Check this part with Otis", key=f"btn_fb_{step_slug}", type="primary", use_container_width=True)
+        if not choose_one:
+            back_col.button("← Back", key=f"back_{step_slug}", use_container_width=True, disabled=i == 0, on_click=turn_to, args=(i - 1,))
+            next_col.button("Next part →", key=f"next_{step_slug}", use_container_width=True, disabled=i == len(names) - 1,
+                            on_click=turn_to, args=(i + 1,))
 
-                    # 2. Built-in WAGOLL example matched to grade level (0 AI tokens)
-                    st.markdown(
-                        f'<div class="wagoll-box"><b>🌟 Example WAGOLL ({age_band.split("(")[0].strip()}):</b><br>{builtin_wagoll}</div>',
-                        unsafe_allow_html=True,
-                    )
-
-                    # 3. Extra Help button -> AI-generated vocabulary & key phrases + save to Word Bank
-                    if st.button(f"✨ Extra Help: Vocabulary & Key Phrases", key=f"btn_guide_{step_slug}"):
-                        with st.spinner(f"Finding {age_band} vocabulary & key phrases for {step_label}..."):
-                            try:
-                                guide_data = call_json(
-                                    block_extra_help_prompt(
-                                        age_band,
-                                        genre,
-                                        subgenre,
-                                        title,
-                                        writing_prompt_text,
-                                        target_blocks,
-                                        step_label,
-                                    ),
-                                    "block_guide",
-                                    temperature=0.65,
-                                )
-                                st.session_state[guide_key] = guide_data
-                                award_xp(5)
-                            except Exception as exc:
-                                st.error(friendly_error(exc))
-
-                    guide = st.session_state.get(guide_key)
-                    if guide:
-                        render_guide_extras(guide, clean_subgenre, title, step_slug, award_xp)
-
-                    spoken = dictation_button(step_slug, show_hint=(i == 0))
-                    if spoken:
-                        st.session_state[text_key] = join_text(st.session_state.get(text_key, ""), spoken)
-                    part_text = st.text_area(
-                        f"Write your {step_label}:",
-                        key=text_key,
-                        height=135 if is_merged else 120,
-                        placeholder=(
-                            f"Include your opening/title and {step_label.lower()} here..."
-                            if is_merged
-                            else f"Write your {step_label.lower()} here..."
-                        ),
-                    )
-                    draft_parts.append((step_label, part_text))
-
-                    # Tick-box checklist for this step (built from writing_tutor.py)
-                    render_block_checklist(subgenre, age_band, target_blocks)
-
-                    # 4. Block-by-block feedback (screened for safety first)
-                    dojo_key = f"dojo_{step_slug}"
-                    force_check = take_force(dojo_key)
-                    check_col, save_col = st.columns([3, 2])
-                    with save_col:
-                        save_button(f"dojo_{step_slug}")
-                    with check_col:
-                        check_clicked = st.button(f"🦉 Check {step_label}", key=f"btn_fb_{step_slug}")
-                    if check_clicked or force_check:
-                        if word_count(part_text) < 4:
-                            st.warning("Write at least one sentence first so Otis can help!")
-                        else:
-                            blocked = blocked_for(dojo_key, part_text)
-                            if blocked:
+        # 4. Block-by-block feedback (screened for safety first)
+        dojo_key = f"dojo_{step_slug}"
+        force_check = take_force(dojo_key)
+        if check_clicked or force_check:
+            if word_count(part_text) < 4:
+                st.warning("Write at least one sentence first so Otis can help!")
+            else:
+                blocked = blocked_for(dojo_key, part_text)
+                if blocked:
+                    st.session_state.pop(fb_key, None)
+                    _log_care(blocked, "Writing Dojo")
+                else:
+                    story_ok = is_overridden(dojo_key, part_text)
+                    with st.spinner("Otis is reading your section..."):
+                        try:
+                            fb = call_openrouter(
+                                [{"role": "user", "content": block_feedback_prompt(
+                                    age_band, subgenre, step_label, part_text, personal_instruction(),
+                                    wellbeing_check=not story_ok,
+                                )}],
+                                max_tokens=MAX_TOKENS["feedback"],
+                                temperature=0.6,
+                            )
+                            if WELLBEING_MARKER in fb and not story_ok:
+                                flag = Check("care", "model-flag")
                                 st.session_state.pop(fb_key, None)
-                                _log_care(blocked, "Writing Dojo")
+                                set_block(dojo_key, flag, part_text)
+                                _log_care(flag, "Writing Dojo")
                             else:
-                                story_ok = is_overridden(dojo_key, part_text)
-                                with st.spinner("Otis is reading your section..."):
-                                    try:
-                                        fb = call_openrouter(
-                                            [{"role": "user", "content": block_feedback_prompt(
-                                                age_band, subgenre, step_label, part_text, personal_instruction(),
-                                                wellbeing_check=not story_ok,
-                                            )}],
-                                            max_tokens=MAX_TOKENS["feedback"],
-                                            temperature=0.6,
-                                        )
-                                        if WELLBEING_MARKER in fb and not story_ok:
-                                            flag = Check("care", "model-flag")
-                                            st.session_state.pop(fb_key, None)
-                                            set_block(dojo_key, flag, part_text)
-                                            _log_care(flag, "Writing Dojo")
-                                        else:
-                                            st.session_state[fb_key] = fb
-                                            award_xp(10, "🧱 Block Builder")
-                                            # Not kept when a care message was shown, even if the child said it was a story.
-                                            if not is_overridden(dojo_key, part_text):
-                                                save_part(
-                                                    get_db(), profile["student_id"], title=title, part=step_label, genre=genre,
-                                                    subgenre=clean_subgenre, age_band=age_band, text=part_text, feedback=fb,
-                                                )
-                                    except Exception as exc:
-                                        print(f"[otis] block feedback failed: {exc}")
-                                        st.error("Otis couldn't read that just now. Please try again in a moment.")
+                                st.session_state[fb_key] = fb
+                                award_xp(10, "🧱 Block Builder")
+                                # Not kept when a care message was shown, even if the child said it was a story.
+                                if not is_overridden(dojo_key, part_text):
+                                    save_part(
+                                        get_db(), profile["student_id"], title=title, part=step_label, genre=genre,
+                                        subgenre=clean_subgenre, age_band=age_band, text=part_text, feedback=fb,
+                                    )
+                        except Exception as exc:
+                            print(f"[otis] block feedback failed: {exc}")
+                            st.error("Otis couldn't read that just now. Please try again in a moment.")
 
-                    render_block(dojo_key)
-                    if st.session_state.get(fb_key):
-                        st.info(st.session_state[fb_key])
+        render_block(dojo_key)
+        if st.session_state.get(fb_key):
+            st.info(st.session_state[fb_key])
 
-        if is_skill and subgenre not in SKILL_TAB_INTRO:
-            order = [g["label"] for g in grouped_steps]
-            draft_parts.sort(key=lambda part: order.index(part[0]))
-        full_draft = "\n\n".join(txt.strip() for _, txt in draft_parts if txt.strip())
-        st.markdown("---")
-        if word_count(full_draft) >= 10:
-            st.button(
-                "📤 Send my whole piece to the Marking Arena", key="dojo_send_arena", type="primary",
+        if words_clicked:
+            with st.spinner(f"Finding {age_band} vocabulary & key phrases for {step_label}..."):
+                try:
+                    guide_data = call_json(
+                        block_extra_help_prompt(
+                            age_band,
+                            genre,
+                            subgenre,
+                            title,
+                            writing_prompt_text,
+                            target_blocks,
+                            step_label,
+                        ),
+                        "block_guide",
+                        temperature=0.65,
+                    )
+                    st.session_state[guide_key] = guide_data
+                    award_xp(5)
+                except Exception as exc:
+                    st.error(friendly_error(exc))
+        guide = st.session_state.get(guide_key)
+        if guide:
+            render_guide_extras(guide, clean_subgenre, title, step_slug, award_xp)
+
+        draft_parts = [st.session_state.get(f"draft_{slug}") or "" for slug in slugs]
+        if choose_one:
+            draft_parts = [part_text]                  # each method is its own piece
+        full_draft = "\n\n".join(txt.strip() for txt in draft_parts if txt.strip())
+        total_words = word_count(full_draft)
+        if total_words >= 10:
+            st.markdown("---")
+            left, right = st.columns([1.2, 1.8], vertical_alignment="center")
+            left.markdown(f"📝 **{total_words} words** so far")
+            right.button(
+                "🏟️ I've finished! Mark my whole piece", key="dojo_send_arena", use_container_width=True,
+                type="primary" if choose_one or i == len(names) - 1 else "secondary",
                 on_click=send_to_arena, args=(title, full_draft, genre, clean_subgenre),
                 help="Opens the Marking Arena with your piece ready to be marked and kept in your Writing Book.",
             )
+            if sum(1 for txt in draft_parts if txt.strip()) > 1:
+                with st.expander("👀 Read my whole piece"):
+                    st.markdown(f'<div class="whole-piece">{html.escape(full_draft)}</div>', unsafe_allow_html=True)
 
 # ==================================================================
 # VIEW 2: MARKING ARENA (Cambridge 25-Mark Rubric + OCR + Stage 6 Audit)
 # ==================================================================
 elif nav == NAV_ARENA:
-    render_otis_bubble(
-        ("Type or paste your writing! " if teaser else "Type, paste, or snap photos of your handwritten work! ") + "I'll tell you what is great, "
-        "what to try next, and show you how your writing skills are growing."
-    )
-
-    col_m1, col_m2 = st.columns([1.2, 1.8])
-    with col_m1:
+    kind_col, title_col, type_col = st.columns([1.5, 1.7, 1.3])
+    with kind_col:
         drop_invalid_choice("arena_genre", ["Fiction", "Non-Fiction"])
-        arena_genre = st.radio("Rubric Type", ["Fiction", "Non-Fiction"], horizontal=True, key="arena_genre")
-    with col_m2:
-        arena_subgenre = st.text_input(
-            "Text Type / Topic (optional)",
-            key="arena_subgenre",
-            placeholder="e.g., Adventure Story, News Report, Persuasive Letter",
+        arena_genre = st.radio(
+            "What did you write?", ["Fiction", "Non-Fiction"], horizontal=True, key="arena_genre",
+            format_func=lambda g: "📖 A story" if g == "Fiction" else "📰 Facts or opinions",
         )
-
-    arena_prompt = st.text_input(
-        "Title or writing prompt (optional)", key="arena_prompt", max_chars=120,
-        placeholder="e.g., The Lost Dragon" + ("" if teaser else ". Use the same title again later to see how much you have improved!"),
+    arena_prompt = title_col.text_input(
+        "Title (if you have one)", key="arena_prompt", max_chars=120, placeholder="e.g., The Lost Dragon",
+        help=None if teaser else "Use the same title again later to see how much you have improved.",
     )
+    arena_subgenre = type_col.text_input("Kind of writing", key="arena_subgenre", placeholder="e.g., Diary")
 
     rubric_key = "Fiction (Story)" if arena_genre == "Fiction" else "Non-Fiction"
 
@@ -2034,36 +1942,35 @@ elif nav == NAV_ARENA:
             f"🎲 I used my Story Dice words ({dice_list}). Check them for Bonus XP!",
             value=True, key="arena_use_dice",
         )
-    with st.expander("📋 View the 25-Mark Rubric"):
-        st.text(RUBRICS[rubric_key]["text"])
-
+    box = st.container()                # the writing comes first on the page; photos and the microphone add to it
+    spoken = None
     if not teaser:          # parents agreed to typed writing only: no photos and no microphone
-        with st.expander("📸 Snap & Transcribe Handwritten Work (Optional)"):
-            st.caption("Upload clear photos of handwritten pages in order. Handwriting is copied faithfully without auto-correcting spelling.")
-            photos = st.file_uploader(
-                "Choose page photo(s)",
-                type=["png", "jpg", "jpeg", "webp"],
-                accept_multiple_files=True,
-            )
-            if photos and st.button("🔍 Transcribe My Handwriting"):
-                with st.spinner("Reading your handwriting carefully..."):
-                    try:
-                        transcript = transcribe_handwriting(photos)
-                        st.session_state["arena_text"] = transcript
-                        award_xp(10)
-                        st.success("Handwriting transcribed below! Check it and click Mark My Writing.")
-                    except Exception as exc:
-                        print(f"[otis] transcription failed: {exc}")
-                        st.error("Otis couldn't read those photos. Try a clearer, well-lit photo.")
-
-    spoken = None if teaser else dictation_button("arena")
+        with st.container(key="arena_tools", horizontal=True):
+            spoken = dictation_button("arena", show_hint=False)
+            with st.popover("📸 Use a photo of my writing", key="arena_photo"):
+                st.caption("Take a clear photo of each page, in order. Otis copies your words exactly as you wrote them.")
+                photos = st.file_uploader(
+                    "Choose your photos",
+                    type=["png", "jpg", "jpeg", "webp"],
+                    accept_multiple_files=True,
+                )
+                if photos and st.button("🔍 Read my handwriting", type="primary"):
+                    with st.spinner("Reading your handwriting carefully..."):
+                        try:
+                            transcript = transcribe_handwriting(photos)
+                            st.session_state["arena_text"] = transcript
+                            award_xp(10)
+                            st.success("Your words are in the box! Check them, then tap Mark My Writing.")
+                        except Exception as exc:
+                            print(f"[otis] transcription failed: {exc}")
+                            st.error("Otis couldn't read those photos. Try a clearer, well-lit photo.")
     if spoken:
         st.session_state["arena_text"] = join_text(st.session_state.get("arena_text", ""), spoken)
-    writing_text = st.text_area(
-        "Your Writing",
+    writing_text = box.text_area(
+        "Your writing",
         key="arena_text",   # a key, not value=: with value= the box was rebuilt and lost every second edit
-        height=240,
-        placeholder=f"Paste or type your story, report, letter, or essay here (aim for {full_marks_words(age_band)}+ words so Otis can see all your skills)...",
+        height=330,
+        placeholder="Type or paste your writing here...",
     )
 
     wc = word_count(writing_text)
@@ -2233,6 +2140,9 @@ elif nav == NAV_ARENA:
                     show_debug_error(marking_error)
 
     render_block("arena")
+    if not st.session_state.get("last_marking"):
+        with st.expander("📋 How does Otis mark my writing?"):
+            st.text(RUBRICS[rubric_key]["text"])
 
     res = st.session_state.get("last_marking")
     if res:
@@ -2296,7 +2206,7 @@ elif nav == NAV_ARENA:
 # VIEW: READING
 # ==================================================================
 elif nav == NAV_READING:
-    render_reading_section(bubble=render_otis_bubble, tools={
+    render_reading_section(tools={
         "ask_json": lambda prompt: call_json(prompt, "reading_mark", temperature=0.1, budget=50),
         "log": safe_log_activity,
         "on_care": lambda check: _log_care(check, "Reading"),
@@ -2306,9 +2216,6 @@ elif nav == NAV_READING:
 # VIEW 3: VOCABULARY & LANGUAGE
 # ==================================================================
 elif nav == NAV_VAULT:
-    render_otis_bubble(
-        "Welcome to the Vault! Browse word and phrase lists by genre, build your own lists, then test yourself."
-    )
     render_vocabulary_vault({
         "award_xp": award_xp,
         "log": safe_log_activity,
@@ -2320,18 +2227,12 @@ elif nav == NAV_VAULT:
 # VIEW 4: GRAMMAR & PUNCTUATION
 # ==================================================================
 elif nav == NAV_GRAMMAR:
-    render_otis_bubble(
-        "Choose a topic, pick a lesson, then learn the rules and practise to earn XP!"
-    )
     render_grammar()
 
 # ==================================================================
 # VIEW: LANGUAGE ARTS
 # ==================================================================
 elif nav == NAV_LANGUAGE:
-    render_otis_bubble(
-        "Build your word power! Read a short lesson, then practise with quick questions to earn XP."
-    )
     render_language_arts()
 
 # ==================================================================
@@ -2340,7 +2241,7 @@ elif nav == NAV_LANGUAGE:
 elif nav == NAV_GAMES:
     render_games_arena(
         get_db(), profile["student_id"], age_band,
-        bubble=render_otis_bubble, award_xp=award_xp, log_activity=safe_log_activity,
+        award_xp=award_xp, log_activity=safe_log_activity,
     )
 
 elif nav == NAV_SPELLING:
@@ -2370,114 +2271,117 @@ elif "Sentence" in str(nav) or "Gym" in str(nav):
     )
 
 elif nav == NAV_PROGRESS:
-    from auth_progress import compute_title, refresh_student_profile
+    from auth_progress import _recalculate_title_and_badges
 
+    counts = {}
     try:
-        profile = refresh_student_profile() or profile
+        counts = _recalculate_title_and_badges(profile["student_id"])     # also gives any badge already earned
+        profile = st.session_state.get("student_profile") or profile
         data = get_student_dashboard_data(profile["student_id"])
-    except Exception:
-        st.warning("Saved progress could not be loaded right now (no database connection).")
+    except Exception as exc:
+        print(f"[otis] progress could not be loaded: {exc}")
+        st.warning("Your saved progress could not be loaded right now. Please try again in a moment.")
         data = {"activities": [], "marked_history": [], "quizzes": [], "lessons": [], "vocabulary": []}
     xp = int(profile.get("xp_points") or 0)
-    title = compute_title(xp)
-    badges = _parse_badges(profile.get("badges"))
+    counts = counts or {"xp": xp}
+    badges = [b for b in _parse_badges(profile.get("badges")) if isinstance(b, dict)]
+    have = {b.get("id") for b in badges}
 
-    render_otis_bubble(
-        f"Look how far you've come, {profile['display_name']}! Your current rank is **{title}**, and every story, block check, lesson, and quiz adds XP."
-    )
+    st.markdown(rewards.REWARDS_CSS, unsafe_allow_html=True)
+    st.markdown(rewards.level_card_html(xp), unsafe_allow_html=True)
+    tab_badges, tab_book, tab_history = st.tabs(
+        ["🏅 My badges", "📖 My Writing Book", "📜 Everything I've done"], key="progress_tabs")
 
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Writer Rank", title)
-    m2.metric("Total XP", xp)
-    m3.metric("Pieces Marked", len(data["marked_history"]))
-    m4.metric("Words Collected", len(data["vocabulary"]))
+    with tab_badges:
+        close = rewards.next_up(counts, have)
+        if close:
+            st.markdown("### 🎯 Nearly there")
+            st.markdown(rewards.badge_grid_html(close, counts, have), unsafe_allow_html=True)
+        for group, heading in rewards.GROUPS:
+            mine = [b for b in rewards.BADGES if b.group == group]
+            st.markdown(f"### {heading} ({sum(b.id in have for b in mine)} of {len(mine)})")
+            st.markdown(rewards.badge_grid_html(mine, counts, have), unsafe_allow_html=True)
+        st.markdown("### 🌟 Special badges")
+        st.markdown(rewards.event_grid_html({b.get("name") for b in badges}), unsafe_allow_html=True)
+        with st.expander("🪜 See all the levels"):
+            st.markdown(rewards.ranks_html(xp), unsafe_allow_html=True)
 
-    st.markdown("### 🏅 Your Earned Badges")
-    if not badges:
-        st.info("No badges earned yet! Complete writing marks, vocabulary practice, or quizzes to unlock your first badge.")
-    else:
-        st.markdown(
-            "".join(
-                f'<span class="badge-chip" style="font-size:1rem;" title="{html.escape(str(b.get("description", "")) if isinstance(b, dict) else "")}">{html.escape(badge_label(b))}</span>'
-                for b in badges
-            ),
-            unsafe_allow_html=True,
+    with tab_book:
+        render_writing_book(
+            get_db(), profile, labels=CATEGORY_LABELS, icons=CATEGORY_ICONS, maxes=RUBRICS["Fiction (Story)"]["max"],
         )
 
-    render_writing_book(
-        get_db(), profile, labels=CATEGORY_LABELS, icons=CATEGORY_ICONS, maxes=RUBRICS["Fiction (Story)"]["max"],
-    )
+    with tab_history:
+        st.markdown("### 📜 Marked writing")
+        if not data["marked_history"]:
+            st.info("No marked pieces yet! Head over to the Marking Arena to earn your first score.")
+        else:
+            for h in data["marked_history"]:
+                details = h.get("details") or {}
+                feedback = details.get("feedback", "")
+                word_count = details.get("word_count", "")
+                wc_text = f"&nbsp;|&nbsp; {word_count} words" if word_count else ""
+                st.markdown(
+                    f"""
+                    <div class="adventure-card">
+                        <b>{h.get('genre_or_skill') or h.get('section_name')} — {h.get('item_title','')}</b>
+                        &nbsp;|&nbsp; <span style="color:#FF6F00;font-weight:700;">{h.get('score_or_grade','Recorded')}</span>
+                        {wc_text}
+                        &nbsp;|&nbsp; <span style="font-size:0.85rem;">{str(h.get('created_at',''))[:16]}</span>
+                        <div style="font-size:0.9rem;margin-top:0.3rem;">{feedback}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
-    st.markdown("### 📜 Recent Marking History & Grades")
-    if not data["marked_history"]:
-        st.info("No marked pieces yet! Head over to the Marking Arena to earn your first score.")
-    else:
-        for h in data["marked_history"]:
-            details = h.get("details") or {}
-            feedback = details.get("feedback", "")
-            word_count = details.get("word_count", "")
-            wc_text = f"&nbsp;|&nbsp; {word_count} words" if word_count else ""
-            st.markdown(
-                f"""
-                <div class="adventure-card">
-                    <b>{h.get('genre_or_skill') or h.get('section_name')} — {h.get('item_title','')}</b>
-                    &nbsp;|&nbsp; <span style="color:#FF6F00;font-weight:700;">{h.get('score_or_grade','Recorded')}</span>
-                    {wc_text}
-                    &nbsp;|&nbsp; <span style="font-size:0.85rem;">{str(h.get('created_at',''))[:16]}</span>
-                    <div style="font-size:0.9rem;margin-top:0.3rem;">{feedback}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        st.markdown("### 📚 Lessons and reading")
+        if not data["lessons"]:
+            st.caption("No lessons or reading practice logged yet.")
+        else:
+            for item in data["lessons"]:
+                st.markdown(
+                    f"""
+                    <div class="adventure-card">
+                        <b>{item.get('section_name','')} — {item.get('item_title','')}</b>
+                        &nbsp;|&nbsp; <span style="color:#2E7D32;font-weight:700;">{item.get('score_or_grade','Completed')}</span>
+                        &nbsp;|&nbsp; <span style="font-size:0.85rem;">{str(item.get('created_at',''))[:16]}</span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
-    st.markdown("### 📚 Completed Lessons & Reading Practice")
-    if not data["lessons"]:
-        st.caption("No lessons or reading practice logged yet.")
-    else:
-        for item in data["lessons"]:
-            st.markdown(
-                f"""
-                <div class="adventure-card">
-                    <b>{item.get('section_name','')} — {item.get('item_title','')}</b>
-                    &nbsp;|&nbsp; <span style="color:#2E7D32;font-weight:700;">{item.get('score_or_grade','Completed')}</span>
-                    &nbsp;|&nbsp; <span style="font-size:0.85rem;">{str(item.get('created_at',''))[:16]}</span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        st.markdown("### 🧠 Quizzes and drills")
+        if not data["quizzes"]:
+            st.caption("No quizzes or drills completed yet.")
+        else:
+            for q in data["quizzes"]:
+                st.markdown(
+                    f"""
+                    <div class="adventure-card">
+                        <b>{q.get('section_name','')} — {str(q.get('item_title','')).replace('AI quiz:', 'Surprise quiz:')}</b>
+                        &nbsp;|&nbsp; <span style="color:#1565C0;font-weight:700;">{q.get('score_or_grade','Completed')}</span>
+                        &nbsp;|&nbsp; <span style="font-size:0.85rem;">{str(q.get('created_at',''))[:16]}</span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
-    st.markdown("### 🧠 Quizzes & Drills")
-    if not data["quizzes"]:
-        st.caption("No quizzes or drills completed yet.")
-    else:
-        for q in data["quizzes"]:
-            st.markdown(
-                f"""
-                <div class="adventure-card">
-                    <b>{q.get('section_name','')} — {q.get('item_title','')}</b>
-                    &nbsp;|&nbsp; <span style="color:#1565C0;font-weight:700;">{q.get('score_or_grade','Completed')}</span>
-                    &nbsp;|&nbsp; <span style="font-size:0.85rem;">{str(q.get('created_at',''))[:16]}</span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-    st.markdown("### 📖 Saved & Practiced Vocabulary")
-    if not data["vocabulary"]:
-        st.caption("No vocabulary saved yet. Save words in the Vocabulary Vault to add them here!")
-    else:
-        for v in data["vocabulary"]:
-            st.markdown(
-                f"""
-                <div class="adventure-card">
-                    <b>{v.get('word_or_phrase','')}</b> ({v.get('genre_or_category','General')})
-                    &nbsp;|&nbsp; <b>{v.get('mastery_status','Reviewed')}</b> (Practiced {v.get('times_practiced', 1)}x)
-                    {('&nbsp;|&nbsp; 📒 ' + html.escape(', '.join(v['lists']))) if v.get('lists') else ''}
-                    <div style="font-size:0.9rem;margin-top:0.2rem;">{v.get('meaning_or_note','')}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        st.markdown("### 💎 My words")
+        if not data["vocabulary"]:
+            st.caption("No vocabulary saved yet. Save words in the Vocabulary Vault to add them here!")
+        else:
+            for v in data["vocabulary"]:
+                st.markdown(
+                    f"""
+                    <div class="adventure-card">
+                        <b>{v.get('word_or_phrase','')}</b> ({v.get('genre_or_category','General')})
+                        &nbsp;|&nbsp; <b>{v.get('mastery_status','Reviewed')}</b> (Practised {v.get('times_practiced', 1)}x)
+                        {('&nbsp;|&nbsp; 📒 ' + html.escape(', '.join(v['lists']))) if v.get('lists') else ''}
+                        <div style="font-size:0.9rem;margin-top:0.2rem;">{v.get('meaning_or_note','')}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
     st.markdown("---")
     st.caption("👪 Parents and teachers: weekly reports and feedback emails are now in ⚙️ Settings, in the menu.")
@@ -2493,24 +2397,21 @@ if teaser:
     autosave_state(profile["student_id"])
     st.stop()
 
+celebrate()
+
 with xp_panel.container():
     live_xp = int(st.session_state["xp"])
-    lvl_name, pct, next_xp = level_info(live_xp)
-    st.markdown("---")
-    st.markdown(f"### ✨ {lvl_name}")
+    rank, pct, next_xp = rewards.level_info(live_xp)
+    who = html.escape(st.session_state.get("student_name") or profile["display_name"])
     st.markdown(
-        f'<div class="xp-bar-wrap"><div class="xp-bar-fill" style="width:{pct}%;"></div></div>',
+        f'<div class="sb-profile"><div class="sb-avatar">{rewards.level_number(live_xp)}</div><div style="flex:1;min-width:0;">'
+        f'<div class="sb-pname">{who}</div><div class="sb-pband">{html.escape(rank)}</div>'
+        f'<div class="xp-bar-wrap"><div class="xp-bar-fill" style="width:{pct}%;"></div></div>'
+        f'<div class="sb-pband">{live_xp:,} XP' + (f" • next level at {next_xp:,}" if next_xp else " • top level!") + "</div></div></div>",
         unsafe_allow_html=True,
     )
-    st.caption(f"{live_xp} XP  •  " + (f"Next rank at {next_xp} XP" if next_xp else "You have reached the top rank!"))
-    st.markdown("### 🏅 Badges")
-    shown_badges = badge_labels()
-    if shown_badges:
-        st.markdown("".join(f'<span class="badge-chip">{html.escape(b)}</span>' for b in shown_badges), unsafe_allow_html=True)
-    else:
-        st.caption("Your first badge is waiting for you!")
 
-with st.sidebar:
+with save_slot:
     saved_note()
 
 # Save work in progress last, so it always reflects this run.

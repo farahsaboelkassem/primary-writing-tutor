@@ -3924,6 +3924,13 @@ def get_step_blueprint_and_wagoll(subgenre, step_label, age_band):
     return explanation, wagoll
 
 
+def get_step_help(subgenre, step_label, age_band):
+    """(how this part works, the question to think about, an example), all built in."""
+    explanation, wagoll = get_step_blueprint_and_wagoll(subgenre, step_label, age_band)
+    found = re.match(r"^(.*)\s\*(?!\*)(.+)\*$", explanation, re.S)
+    return (found[1], found[2], wagoll) if found else (explanation, "What will you write here?", wagoll)
+
+
 def block_extra_help_prompt(age_band, genre, subgenre, title, writing_prompt, target_blocks, section_label):
     """Lightweight prompt generating ONLY vocabulary and key phrases (WAGOLL & explanation are built-in)."""
     guidance = block_guidance_context(subgenre, age_band, target_blocks)

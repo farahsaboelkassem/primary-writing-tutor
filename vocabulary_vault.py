@@ -64,17 +64,9 @@ VAULT_CSS = """
 .vv-chip { display:inline-block; font-size:.7rem; font-weight:700; padding:.1rem .55rem; margin-left:.45rem;
   border-radius:999px; background:#e2f7f3; color:#086256; vertical-align:middle; }
 .vv-chip.gold { background:#fff0c2; color:#8a5a00; }
-.vv-group { color:#e9fff9; font-weight:800; margin:.6rem 0 .2rem; letter-spacing:.02em; }
+.vv-group { color:#086256; font-weight:800; margin:.6rem 0 .2rem; letter-spacing:.02em; }
 </style>
 """
-
-HERO_HTML = (
-    '<div class="vv-hero"><div class="vv-hero-icon">🏛️</div><div>'
-    '<div class="vv-hero-title">The Vocabulary Vault</div>'
-    '<div class="vv-hero-sub">Collect powerful words and key phrases, sort them into your own lists, then test yourself.</div>'
-    '</div></div>'
-)
-
 
 # ------------------------------------------------------------------
 # Small helpers
@@ -638,19 +630,23 @@ def render_list_section(c, item_type):
 
     special = [("__upgrades__", "🎨 Word upgrades")] if item_type == "word" else []
     default = groups[0][1][0] if groups else ("__upgrades__" if item_type == "word" else "")
-    pick_buttons(f"vv_{item_type}_special", special, state_key, columns=3, default=default)
-    for gi, (group_label, genres) in enumerate(groups):
-        st.markdown(f'<div class="vv-group">{html.escape(group_label)}</div>', unsafe_allow_html=True)
-        pick_buttons(f"vv_{item_type}_g{gi}", [(g, genre_label(g)) for g in genres], state_key, columns=4, default=default)
-    view = st.session_state.get(state_key, default)
+    labels = {g: genre_label(g) for _, genres in groups for g in genres} | dict(special)
+    if not labels:
+        st.info("Nothing here yet. Come back soon!")
+        return
+    chosen = st.session_state.get(state_key)
+    view = st.selectbox(
+        f"Which {plural} would you like to see?", list(labels), format_func=labels.get, key=f"{state_key}_menu",
+        index=list(labels).index(chosen if chosen in labels else default),
+    )
+    st.session_state[state_key] = view          # remembered when the child visits another section
 
-    st.markdown("---")
     if view == "__upgrades__":
         _word_upgrades()
         return
     entries = [i for i in shown_items if i["genre"] == view]
     st.markdown(f"#### {genre_label(view)} {plural}")
-    st.caption(f"Showing {plural} for {LEVEL_LABELS[level]}. Change your school stage in the sidebar to see the others.")
+    st.caption(f"Showing {plural} for {LEVEL_LABELS[level]}. Change your school stage in the menu, under About me, to see the others.")
     if not entries:
         st.info("Nothing here yet. Try another genre.")
     for item in entries:
@@ -854,7 +850,7 @@ def quiz_results(c, run):
 
 
 def _setup_vault_quiz(c, level, universe):
-    st.caption("Questions are made from the Vault lists, so this quiz is quick and uses no AI.")
+    st.caption("Six quick questions from the Vault lists.")
     qtype = pick_buttons("vv_qt", [("word", "💎 Words"), ("phrase", "✨ Phrases"), ("both", "🔀 Both")],
                          "vv_quiz_type", columns=3, default="word")
     types = ("word", "phrase") if qtype == "both" else (qtype,)
@@ -931,7 +927,7 @@ def _setup_mine_quiz(c, level, universe):
 
 
 def _setup_ai_quiz(c):
-    st.caption("The AI writes a brand-new quiz each time. It uses more of your AI allowance, so the Vault quiz is the quicker choice.")
+    st.caption("Otis writes a brand-new quiz each time, so it takes a little longer to start.")
     focus = pick_buttons("vv_af", [(f, f) for f in AI_FOCUSES], "vv_ai_focus", columns=3, default=AI_FOCUSES[0])
 
     def launch():
@@ -948,10 +944,10 @@ def _setup_ai_quiz(c):
             st.error("Otis couldn't make a quiz this time. Please try again.")
             return False
         history.extend(str(q.get("word")) for q in (raw or []) if q.get("word"))
-        start_run(questions, f"AI quiz: {focus}", "ai", {}, again=lambda: launch())
+        start_run(questions, f"Surprise quiz: {focus}", "ai", {}, again=lambda: launch())
         return True
 
-    if st.button("🎲 New AI quiz", type="primary", use_container_width=True, key="vv_go_ai"):
+    if st.button("🎲 Start a surprise quiz", type="primary", use_container_width=True, key="vv_go_ai"):
         if launch():
             st.rerun()
 
@@ -973,7 +969,7 @@ def render_quiz_section(c):
     universe = _for_level(load_items(), level)
     modes = [("bank", "📚 Vault quiz"), ("mine", "⭐ My lists quiz")]
     if c.get("ai_quiz"):
-        modes.append(("ai", "🤖 AI quiz"))
+        modes.append(("ai", "🎁 Surprise quiz"))
     mode = pick_buttons("vv_mode", modes, "vv_quiz_mode", columns=3, default="bank")
     st.markdown("---")
     if mode == "bank":
@@ -997,7 +993,6 @@ def render_vocabulary_vault(c):
       age_band   function returning the student's school stage text
     """
     st.markdown(VAULT_CSS, unsafe_allow_html=True)
-    st.markdown(HERO_HTML, unsafe_allow_html=True)
     section = pick_buttons("vv_section", SECTIONS, "vv_section_choice", columns=4, default="words")
     st.markdown("---")
     if section == "words":

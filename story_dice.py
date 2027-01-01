@@ -150,6 +150,11 @@ def current_dice() -> list:
 # ------------------------------------------------------------------
 # The widget
 # ------------------------------------------------------------------
+def story_dice_ready(selected_genre: str, client=None) -> bool:
+    """Are there dice for this kind of story?"""
+    return selected_genre in GENRE_MAP and not load_vocab_bank(client, CSV_FALLBACK).empty
+
+
 def render_story_dice(selected_genre: str, age_band: str, client=None, csv_path: str = CSV_FALLBACK) -> list:
     """Shows the dice for a fiction genre. Returns the rolled words (and remembers them for the Marking Arena)."""
     if selected_genre not in GENRE_MAP:
@@ -194,7 +199,7 @@ def render_story_dice(selected_genre: str, age_band: str, client=None, csv_path:
                 continue
             with cols[idx]:
                 st.markdown(f"**{SLOT_LABELS[cat]}**")
-                st.markdown(f"#### `{item['word'].title()}`")
+                st.markdown(f"#### {item['word'].title()}")
                 st.write(f"*{item['definition']}*")
                 if item.get("sensory_detail"):
                     st.caption(f"✨ **Sensory spark:** {item['sensory_detail']}")

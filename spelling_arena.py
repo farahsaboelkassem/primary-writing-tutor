@@ -1918,8 +1918,6 @@ def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None, a
 
 def render_spelling_arena(supabase=None, user_id: str = None, **kwargs):
     st.markdown(_ARENA_CSS, unsafe_allow_html=True)
-    st.title("🐝 Spelling & Phonics Arena")
-    st.caption("Master the 74 phonograms and 30 spelling rules with Otis — no guessing, no random sight-word memorization!")
 
     age = st.session_state.get("age_band")
     if st.session_state.get("sp_stage") != age or st.session_state.get("sp_band") not in LEVEL_LABELS:
@@ -1932,7 +1930,7 @@ def render_spelling_arena(supabase=None, user_id: str = None, **kwargs):
                 st.session_state["sp_band"], st.session_state["sp_lesson_pick"] = band, wanted
                 break
     band_choice = st.radio(
-        "Select Grade Level Track:",
+        "My level",
         options=list(LEVEL_LABELS),
         key="sp_band",
         format_func=lambda b: LEVEL_LABELS[b] + {"lower": ": Foundations", "middle": ": Building Up",

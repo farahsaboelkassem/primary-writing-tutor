@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
+import rewards
 from stages import content_level
 
 # ------------------------------------------------------------------
@@ -178,7 +179,8 @@ HOME_CSS = """
 .home-bar > div { height:100%; border-radius:999px; background:linear-gradient(90deg,#ffd45c,#ff9a3c); }
 [class*="st-key-hometodo_"], [class*="st-key-hometile_"] { background:#fffdf7; border:2px solid #efe3bd; border-radius:18px;
   padding:.5rem .9rem; margin-bottom:.45rem; box-shadow:0 4px 14px rgba(0,0,0,.1); }
-[class*="st-key-hometodo_"] { background:#fff6dc; border:2px dashed #d3ae5e; border-left:8px solid #e0a800; border-radius:14px; }
+.st-key-home_next { background:#fff6dc; border:2px solid #e0a800; border-radius:20px; padding:.8rem 1.2rem 1.5rem; }
+[class*="st-key-hometodo_"] { padding-bottom:1.1rem; background:#fff6dc; border:2px dashed #d3ae5e; border-left:8px solid #e0a800; border-radius:14px; }
 [class*="st-key-hometile_"] { border-top:7px solid var(--tile, #6b63d9); min-height:100%; }
 .todo-title { font-family:'Fredoka','Baloo 2',sans-serif; font-weight:700; font-size:1.1rem; color:#2b2a4a; }
 .todo-why { color:#5b5a73; font-size:.95rem; line-height:1.35; }
@@ -503,6 +505,20 @@ def _todo_list(items, profile, name):
                           on_click=remove_todo, args=(profile["student_id"], item["key"]))
 
 
+def _next_up(items, name, is_new):
+    """The one thing to do next, above the map, so nobody has to scroll or choose."""
+    item = next((i for i in items if not i["done"]), None)
+    if not item:
+        return
+    with st.container(key="home_next"):
+        c1, c2 = st.columns([4.2, 1.4], vertical_alignment="center")
+        c1.markdown(
+            f'<div class="home-note" style="margin:0;">{"Welcome" if is_new else "Next up"}, {name}!</div>'
+            f'<div class="todo-title" style="font-size:1.3rem;">{item["icon"]} {html.escape(item["title"])}</div>'
+            f'<div class="todo-why">{html.escape(item["why"])}</div>', unsafe_allow_html=True)
+        c2.button("Let's go ➜", key="home_next_btn", type="primary", use_container_width=True, on_click=go_to, args=(item["nav"], item["deep"]))
+
+
 def _quick_links(ctx):
     """Plain buttons for every place: for keyboards, screen readers, or if the map can't load."""
     cols = st.columns(3)
@@ -523,7 +539,8 @@ def render_home(profile, ctx):
     rank, _pct, _next = ctx["level_info"](xp)
     st.markdown(HOME_CSS, unsafe_allow_html=True)
 
-    chips = [f"✨ {rank}", f"⭐ {xp} XP"] + ([f"🔥 {streak}-day streak"] if streak >= 2 else [])
+    chips = [f"🏅 Level {rewards.level_number(xp)}: {rank}", f"⭐ {xp} XP"] + ([f"🔥 {streak}-day streak"] if streak >= 2 else [])
+    _next_up(items, name, is_new)
     if _map_component is not None:
         choice = _map_component(key="home_map", default=None, **_map_args(items, ctx, str(profile.get("display_name") or "friend"), lower, chips, is_new))
         if isinstance(choice, dict) and choice.get("nav") in NAV_OPTIONS and choice.get("n") != st.session_state.get("_map_seen"):
