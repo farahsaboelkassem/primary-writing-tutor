@@ -16,6 +16,7 @@ import re
 import requests
 import streamlit as st
 
+from otis_helper import allowance
 from reading_content import LANGUAGE_SKILLS, READING_SKILLS, SKILL_BY_ID
 from reading_data import GENRE_LABEL, _build_question
 
@@ -56,12 +57,18 @@ def _ask_openrouter(key: str, prompt: str, model: str) -> str:
     """Try the free models in turn. A model that is not free is never used."""
     chosen = (model,) if model.endswith(":free") else ()
     error = None
+    allowance.sync(key)
     for name in dict.fromkeys(chosen + OPENROUTER_MODELS):
+        if not allowance.may_use("exam"):
+            raise RuntimeError("Otis is saving the rest of today's AI for marking, so please try an AI exam tomorrow.")
         try:
+            allowance.sent("exam")
             r = requests.post(
                 "https://openrouter.ai/api/v1/chat/completions", timeout=OPENROUTER_TIMEOUT,
                 headers={"Authorization": f"Bearer {key}"},
                 json={"model": name, "max_tokens": 12000, "reasoning": {"effort": "low"}, "messages": [{"role": "user", "content": prompt}]})
+            if r.status_code == 429:
+                raise requests.HTTPError(f"429 {r.text[:300]}", response=r)
             r.raise_for_status()
             if text := str(r.json()["choices"][0]["message"]["content"] or "").strip():
                 return text
@@ -69,6 +76,8 @@ def _ask_openrouter(key: str, prompt: str, model: str) -> str:
         except Exception as exc:
             print(f"[otis] reading: {name} failed: {exc}")
             error = exc
+            if allowance.failed(exc):
+                break                     # OpenRouter's own limit, so its other free models would refuse too
     raise ValueError("no free model could answer") from error
 
 
