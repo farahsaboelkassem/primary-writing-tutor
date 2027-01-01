@@ -10,6 +10,7 @@ from supabase import create_client, Client
 import account_email
 import emailer
 import pin_security
+import rewards
 
 def _get_secret_value(*names: str) -> str:
     """Find a secret by any of the given names, at the top level or inside a [supabase] section."""
@@ -35,44 +36,7 @@ def _get_secret_value(*names: str) -> str:
     )
 
 
-TITLE_TIERS = [
-    (0, "Novice Scribbler"),
-    (100, "Word Explorer"),
-    (250, "Paragraph Builder"),
-    (450, "Story & Fact Crafter"),
-    (700, "Master Pen-Wielder"),
-]
-
-BADGE_RULES = [
-    ("first_step", "First Ink Drop", "Completed your first logged activity"),
-    ("marker_pro", "Arena Contender", "Had at least 3 pieces of writing marked"),
-    ("vocab_collector", "Vault Keeper", "Saved or practiced at least 10 vocabulary words/phrases"),
-    ("quiz_ace", "Quiz Challenger", "Completed at least 3 quizzes or grammar/language drills"),
-    ("rising_star", "Rising Quill", "Reached 250+ XP points"),
-    ("rising_author", "Rising Author", "Reached 100 XP"),
-    ("master_storyteller", "Master Storyteller", "Reached 500 XP"),
-]
-
-# Badges that depend only on total XP. add_xp checks these every time XP is added.
-XP_BADGE_THRESHOLDS = {"rising_author": 100, "rising_star": 250, "master_storyteller": 500}
-
-BADGE_ICONS = {
-    "first_step": "🌱", "marker_pro": "🏟️", "vocab_collector": "💎", "quiz_ace": "🧠",
-    "rising_star": "✨", "rising_author": "⭐", "master_storyteller": "🏆",
-}
-
-# Badges that are earned by doing one thing (given by grant_badge). The label is what the app passes in.
-EVENT_BADGE_INFO = {
-    "🏅 First Arena Score": "Had a piece of writing marked in the Marking Arena",
-    "🌟 High Flyer (20+/25)": "Scored 20 or more out of 25",
-    "🧱 Block Builder": "Got Otis's feedback on a part of your writing",
-    "📈 Rewriter": "Beat your best score on a piece you had written before",
-    "🧩 Gap Filler": "Finished a Fill the Gaps text",
-    "🎲 Story Dice Star": "Used your Story Dice words in a marked story",
-    "📚 Word Wizard": "Scored 5 or more out of 6 on a Vocabulary Vault quiz",
-    "🎭 Language Legend": "Practised 5 Language Arts lessons",
-    "✏️ Grammar Guardian": "Practised 8 Grammar & Punctuation lessons",
-}
+# The ranks and badges themselves live in rewards.py.
 
 
 @st.cache_resource
@@ -93,11 +57,7 @@ def normalize_student_id(raw_name: str) -> str:
 
 
 def compute_title(xp_points: int) -> str:
-    current = TITLE_TIERS[0][1]
-    for threshold, title in TITLE_TIERS:
-        if xp_points >= threshold:
-            current = title
-    return current
+    return rewards.rank_for(xp_points)
 
 
 def distinct_words(rows) -> list[dict]:
@@ -372,96 +332,44 @@ def refresh_student_profile() -> dict | None:
     return profile
 
 
-def _recalculate_title_and_badges(student_id: str) -> None:
+def badge_counts(student_id: str, xp: int) -> dict:
+    """What the badges count for this student (see rewards.measure)."""
     supabase = get_supabase_client()
-
-    prof_res = (
-        supabase.table("student_profiles")
-        .select("xp_points, badges")
-        .eq("student_id", student_id)
-        .execute()
-    )
-    if not prof_res.data:
-        return
-
-    xp = int(prof_res.data[0].get("xp_points") or 0)
-    existing_badges = _parse_badges(prof_res.data[0].get("badges"))
-    earned_ids = {b.get("id") for b in existing_badges if isinstance(b, dict)}
-
     logs = (
         supabase.table("student_activity_log")
-        .select("activity_type")
-        .eq("student_id", student_id)
-        .execute()
-        .data
-        or []
+        .select("activity_type,section_name,item_title,created_at,word_count:details->>word_count")
+        .eq("student_id", student_id).order("created_at", desc=True).limit(1000).execute().data or []
     )
-    vocab = (
-        supabase.table("student_vocabulary")
-        .select("word_or_phrase")
-        .eq("student_id", student_id)
-        .execute()
-        .data
-        or []
-    )
+    vocab = supabase.table("student_vocabulary").select("word_or_phrase").eq("student_id", student_id).execute().data or []
+    return rewards.measure(logs, len(distinct_words(vocab)), xp)   # a word in two lists counts once
 
-    total_logs = len(logs)
-    marked_count = sum(1 for row in logs if row.get("activity_type") == "marked_item")
-    quiz_count = sum(1 for row in logs if row.get("activity_type") == "quiz")
-    vocab_count = len(distinct_words(vocab))   # a word in two lists counts once
 
-    conditions = {
-        "first_step": total_logs >= 1,
-        "marker_pro": marked_count >= 3,
-        "vocab_collector": vocab_count >= 10,
-        "quiz_ace": quiz_count >= 3,
-    }
-    for _badge_id, _threshold in XP_BADGE_THRESHOLDS.items():
-        conditions[_badge_id] = xp >= _threshold
-
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    for badge_id, badge_name, badge_desc in BADGE_RULES:
-        if conditions.get(badge_id) and badge_id not in earned_ids:
-            existing_badges.append(
-                {
-                    "id": badge_id,
-                    "name": badge_name,
-                    "description": badge_desc,
-                    "earned_on": now_str,
-                }
-            )
-            earned_ids.add(badge_id)
-
-    new_title = compute_title(xp)
+def _recalculate_title_and_badges(student_id: str) -> dict:
+    """Keep the rank right and give any badge now earned. Badges are only ever added. Returns what was counted."""
+    supabase = get_supabase_client()
+    prof_res = supabase.table("student_profiles").select("xp_points, badges").eq("student_id", student_id).execute()
+    if not prof_res.data:
+        return {}
+    now = datetime.now(timezone.utc)
+    xp = int(prof_res.data[0].get("xp_points") or 0)
+    badges = _parse_badges(prof_res.data[0].get("badges"))
+    counts = badge_counts(student_id, xp)
+    have = {b.get("id") for b in badges if isinstance(b, dict)}
+    badges = badges + rewards.new_badges(counts, have, now.strftime("%Y-%m-%d"))
     supabase.table("student_profiles").update(
-        {
-            "current_title": new_title,
-            "badges": existing_badges,
-            "last_active": datetime.now(timezone.utc).isoformat(),
-        }
+        {"current_title": compute_title(xp), "badges": badges, "last_active": now.isoformat()}
     ).eq("student_id", student_id).execute()
-
     refresh_student_profile()
+    return counts
 
 
 def badge_label(badge) -> str:
     """The text for a badge chip: its icon (if it has one) and its name."""
     if isinstance(badge, dict):
-        icon = badge.get("icon") or BADGE_ICONS.get(badge.get("id"), "")
+        known = rewards.BADGE_BY_ID.get(badge.get("id"))
+        icon = badge.get("icon") or (known.icon if known else "")
         return f"{icon} {badge.get('name', 'Badge')}".strip()
     return str(badge)
-
-
-def _new_xp_badges(xp: int, earned_ids: set) -> list[dict]:
-    """XP-threshold badges the student has now reached but does not have yet."""
-    names = {bid: (name, desc) for bid, name, desc in BADGE_RULES}
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    out = []
-    for badge_id, threshold in XP_BADGE_THRESHOLDS.items():
-        if xp >= threshold and badge_id not in earned_ids:
-            name, desc = names[badge_id]
-            out.append({"id": badge_id, "name": name, "description": desc, "earned_on": today})
-    return out
 
 
 def _atomic_add_xp(supabase, student_id: str, points: int):
@@ -509,11 +417,11 @@ def add_xp(points: int) -> bool:
     if title != profile.get("current_title"):
         changes["current_title"] = title
     have = {b.get("id") for b in _parse_badges(profile.get("badges")) if isinstance(b, dict)}
-    if any(new_xp >= t and bid not in have for bid, t in XP_BADGE_THRESHOLDS.items()):
+    if rewards.new_badges({"xp": new_xp}, have, ""):
         fresh = supabase.table("student_profiles").select("badges").eq("student_id", student_id).execute()
         current = _parse_badges(fresh.data[0].get("badges")) if fresh.data else []
         got = {b.get("id") for b in current if isinstance(b, dict)}
-        current += _new_xp_badges(new_xp, got)
+        current += rewards.new_badges({"xp": new_xp}, got, now_iso[:10])
         changes["badges"] = current
     if changes:
         supabase.table("student_profiles").update(changes).eq("student_id", student_id).execute()
@@ -544,7 +452,7 @@ def grant_badge(label: str) -> bool:
         return False
     current.append({
         "id": badge_id, "name": name, "icon": icon,
-        "description": EVENT_BADGE_INFO.get(label, "Earned in The Writing Adventure"),
+        "description": rewards.EVENT_BADGE_INFO.get(label, "Earned in The Writing Adventure"),
         "earned_on": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     })
     supabase.table("student_profiles").update({"badges": current}).eq("student_id", profile["student_id"]).execute()

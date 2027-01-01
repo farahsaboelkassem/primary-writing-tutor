@@ -159,7 +159,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
     } else {
       btn.classList.remove("recording");
       btn.textContent = args.start_label || "🎤 Talk to write";
-      statusEl.textContent = args.show_hint ? "Uses your browser's mic (no AI tokens used)." : "";
+      statusEl.textContent = "";
     }
     setLive((finalTranscript + " " + interimTranscript).trim());
   }

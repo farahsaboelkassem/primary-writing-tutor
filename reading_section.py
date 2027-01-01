@@ -277,7 +277,7 @@ def _render_breakdown(per_skill, band):
         if pct < 80:
             c4.button("Practise", key=f"bd_{band}_{skill_id}", on_click=_practise, args=(skill_id, band),
                       use_container_width=True)
-    st.caption("Written answers are marked by an AI helper, so check them before relying on a weak spot.")
+    st.caption("Otis marks the written answers and can make mistakes, so check them with a grown-up.")
 
 
 def _log_score(tools, kind, title, earned, total, band):
@@ -353,7 +353,7 @@ def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str,
             if breakdown:
                 _render_breakdown(per_skill, band)
             else:
-                st.caption("Written answers are marked by an AI helper, so please check them against the model answers.")
+                st.caption("Otis marks the written answers and can make mistakes, so check them against the model answers.")
     if checked and st.button("Start again", key=f"{form_prefix}_reset"):
         st.session_state[f"{state_prefix}_ver"] = ver + 1
         st.session_state[checked_key] = False
@@ -717,7 +717,7 @@ def _render_mock_exams(data: dict, band: str, stage_label: str, tools: dict) -> 
     if not spec:
         return
     if spec.get("ai_error"):
-        st.warning("The AI could not write an exam just now, so this one uses saved questions. Try again in a moment.")
+        st.warning("Otis could not write a new exam just now, so this one uses saved questions. Try again in a moment.")
         if _teacher_debug():
             st.caption(spec["ai_error"][:300])
     if not spec["blocks"]:
@@ -764,12 +764,8 @@ def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=
     bubble: optional function from app.py that shows Otis's speech bubble.
     """
     tools = tools or {}   # from app.py: ask_json(prompt), log(...) and on_care(check)
-    intro = "Practise one reading skill at a time, or build a mock exam to test them all."
     if bubble:
-        bubble(intro)
-    else:
-        st.info(intro)
-    st.markdown("## 📖 Reading")
+        bubble("Practise one reading skill at a time, or build a mock exam to test them all.")
 
     data = load_reading()
     if _teacher_debug():
