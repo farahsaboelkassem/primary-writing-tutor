@@ -88,8 +88,8 @@ from session_store import (
 )
 from writing_book import growth_line, render_book_note, render_writing_book, save_attempt, send_to_arena
 from writing_store import save_marked, save_part
-import check_marks
 import content_review
+import check_marks
 import try_otis
 from safeguarding import (
     WELLBEING_MARKER, Check, alert_adult, blocked_for, check_model_flags, clear_block, is_overridden, render_block, set_block, take_force,
@@ -136,14 +136,14 @@ def get_db():
 if handle_report_links(get_db()):
     st.stop()
 
-# The owner's page for checking Otis's marks. It has its own passcode and no menu link (see check_marks.py).
-if check_marks.wanted():
-    check_marks.render_check_marks(get_db())
-    st.stop()
-
 # The owner's page for approving new content before children see it. Same passcode, no menu link (see content_review.py).
 if content_review.wanted():
     content_review.render_content_review(get_db())
+    st.stop()
+
+# The owner's page for checking Otis's marks. It has its own passcode and no menu link (see check_marks.py).
+if check_marks.wanted():
+    check_marks.render_check_marks(get_db())
     st.stop()
 
 # The teaser page: the Marking Arena only, for invited children (see try_otis.py). It has its own way in, further down.
