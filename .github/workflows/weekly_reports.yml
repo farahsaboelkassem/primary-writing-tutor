@@ -5,6 +5,9 @@ on:
     - cron: "0 14 * * 5"        # every Friday at 14:00 UTC
   workflow_dispatch:             # lets you run it by hand from the Actions tab
 
+permissions:
+  contents: read
+
 jobs:
   send:
     runs-on: ubuntu-latest

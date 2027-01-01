@@ -2,12 +2,16 @@
 
 A child (or the grown-up using their account) adds a parent or teacher's email. Nothing is sent
 except ONE confirmation email. Reports only start once that person clicks the confirm link, and
-every report has a "stop these emails" link. Links are signed, so they cannot be guessed or edited.
+every email has a "stop these emails" link. Links are signed, so they cannot be guessed or edited.
+
+Marking feedback is a separate choice for each person (the send_feedback column, see feedback_emails_setup.sql).
+It can quote a few of the child's words, so it is off unless it is switched on.
 """
 import hashlib
 import hmac
 import html
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 
 import emailer
@@ -57,26 +61,29 @@ def list_recipients(db, student_id):
     return sorted(rows, key=lambda r: str(r.get("created_at", "")))
 
 
-def _send_confirmation(rid, email, recipient_name, student_name):
+def _send_confirmation(rid, email, recipient_name, student_name, feedback=False):
     url = link("confirm", rid)
     who = html.escape(recipient_name or "there")
     child = html.escape(student_name)
+    what = (f"Otis's feedback each time {student_name} has a piece of writing marked (it can quote a few of their words), "
+            "and weekly reports on strengths and areas to work on."
+            if feedback else f"what {student_name} has practised, strengths, and areas to work on. It never includes their writing.")
     body = (
         f"<div style='font-family:Arial,sans-serif;max-width:560px;line-height:1.5;color:#2b2a4a;'>"
         f"<p>Hello {who},</p><p><b>{child}</b> would like to share progress reports from <b>The Writing Adventure</b> with you. "
-        f"Each report shows what {child} has practised, strengths, and areas to work on. It never includes their writing.</p>"
+        f"You would get {html.escape(what)}</p>"
         f"<p><a href='{html.escape(url)}' style='background:#4a43b0;color:#fff;padding:10px 18px;border-radius:999px;"
         f"text-decoration:none;font-weight:bold;'>Yes, send me reports</a></p>"
         f"<p style='color:#5b5a73;font-size:13px;'>If you were not expecting this, just ignore this email. "
         f"Nothing will be sent to you unless you press the button.</p></div>"
     )
     text = (f"Hello {recipient_name or 'there'},\n\n{student_name} would like to share progress reports from The Writing Adventure "
-            f"with you (strengths and areas to practise; never their writing).\n\nTo agree, open: {url}\n\n"
+            f"with you. You would get {what}\n\nTo agree, open: {url}\n\n"
             f"If you were not expecting this, ignore this email. Nothing will be sent unless you open the link.")
     emailer.send_email(email, f"{student_name} would like to share progress reports with you", body, text)
 
 
-def request_recipient(db, student_id, student_name, email, recipient_name="", role="parent"):
+def request_recipient(db, student_id, student_name, email, recipient_name="", role="parent", feedback=False):
     """Returns (ok, message for the screen)."""
     if not emailer.email_ready():
         return False, "Emailing is not switched on yet. Ask the app owner to set it up. You can still download the report."
@@ -103,17 +110,68 @@ def request_recipient(db, student_id, student_name, email, recipient_name="", ro
             db.table("report_recipients").update(
                 {"recipient_name": recipient_name, "role": role, "confirm_sent_at": _now().isoformat()}
             ).eq("id", rid).execute()
+            if feedback or existing.get("send_feedback"):
+                feedback = set_feedback(db, student_id, rid, feedback) and feedback
         else:
             res = db.table("report_recipients").insert({
                 "student_id": student_id, "email": email, "recipient_name": recipient_name, "role": role,
                 "status": "pending", "confirm_sent_at": _now().isoformat(),
             }).execute()
             rid = res.data[0]["id"]
-        _send_confirmation(rid, email, recipient_name, student_name)
+            if feedback:
+                feedback = set_feedback(db, student_id, rid, True)
+        _send_confirmation(rid, email, recipient_name, student_name, feedback)
     except Exception as exc:
         print(f"[otis] reports: could not add recipient: {exc}")
         return False, "Something went wrong, so no email was sent. Please try again later."
     return True, f"We sent a confirmation email to {email}. Reports start once they press the button in it."
+
+
+def set_feedback(db, student_id, recipient_id, on):
+    """Switch marking feedback on or off for one person. False if it could not be saved."""
+    try:
+        res = (db.table("report_recipients").update({"send_feedback": bool(on)})
+               .eq("id", recipient_id).eq("student_id", student_id).execute())
+        return bool(res.data)
+    except Exception as exc:
+        print(f"[otis] reports: could not change feedback emails (has feedback_emails_setup.sql been run?): {type(exc).__name__}")
+        return False
+
+
+def _feedback_email(recipient, student_name, title, result):
+    parts = [("What went well", result.get("strengths")), ("Next steps", result.get("improvements")), ("Otis's wish", result.get("wish"))]
+    parts = [(h, str(t)) for h, t in parts if t]
+    top = f"{title}: {result.get('total')}/25 ({result.get('word_count')} words)"
+    unsub = link("unsub", recipient["id"])
+    body = (f"<div style='font-family:Arial,sans-serif;max-width:600px;line-height:1.5;color:#2b2a4a;'>"
+            f"<h2 style='color:#4a43b0;'>{html.escape(student_name)}'s writing feedback</h2><p><b>{html.escape(top)}</b></p>"
+            + "".join(f"<h3 style='color:#4a43b0;margin-bottom:4px;'>{html.escape(h)}</h3><p style='margin-top:0;'>{html.escape(t)}</p>" for h, t in parts)
+            + "<p style='color:#5b5a73;font-size:12px;'>Marked by an AI helper, so use the score as a guide. "
+            f"<a href='{html.escape(unsub)}'>Stop these emails</a>.</p></div>")
+    text = "\n\n".join([f"{student_name}'s writing feedback", top] + [f"{h}: {t}" for h, t in parts]
+                       + ["Marked by an AI helper, so use the score as a guide.", f"Stop these emails: {unsub}"])
+    emailer.send_email(recipient["email"], f"{student_name}'s writing feedback", body, text)
+
+
+def send_feedback(db, student_id, student_name, title, result):
+    """Email one piece's feedback to everyone who confirmed and has feedback switched on. Returns how many.
+    The emails go out in the background, so the child never waits."""
+    if db is None or not emailer.email_ready():
+        return 0
+    people = [r for r in list_recipients(db, student_id) if r.get("status") == "confirmed" and r.get("send_feedback")]
+    student_name, title = " ".join(str(student_name).split()) or "Your child", " ".join(str(title).split()) or "Piece of writing"
+    result = dict(result)
+
+    def run():
+        for person in people:
+            try:
+                _feedback_email(person, student_name, title, result)
+            except Exception as exc:
+                print(f"[otis] feedback email not sent: {type(exc).__name__}")
+
+    if people:
+        threading.Thread(target=run, daemon=True).start()
+    return len(people)
 
 
 def remove_recipient(db, student_id, recipient_id):

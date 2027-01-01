@@ -1,4 +1,4 @@
-"""The "Parent & teacher reports" screen (inside Progress & Badges) and the confirm / stop links."""
+"""The "Parent & teacher emails" part of the Settings page and the confirm / stop links."""
 import html
 
 import streamlit as st
@@ -43,6 +43,13 @@ def _send_now(db, recipient):
         st.session_state["_reports_msg"] = ("err", "The report could not be sent just now. Please try again later.")
 
 
+def _feedback_changed(db, student_id, recipient_id, key):
+    on = st.session_state[key]
+    if not report_delivery.set_feedback(db, student_id, recipient_id, on):
+        st.session_state[key] = not on
+        st.session_state["_reports_msg"] = ("err", "That could not be changed just now. Please try again later.")
+
+
 def _remove(db, student_id, recipient_id):
     report_delivery.remove_recipient(db, student_id, recipient_id)
     st.session_state["_reports_msg"] = ("ok", "Removed.")
@@ -51,11 +58,12 @@ def _remove(db, student_id, recipient_id):
 def render_parent_reports(db, profile):
     student_id = profile["student_id"]
     name = html.escape(str(profile.get("display_name") or "your child"))
-    st.markdown("### 👪 Parent & teacher reports")
-    with st.expander("Share progress with a parent or teacher", expanded=False):
+    st.markdown("### 👪 Parent & teacher emails")
+    with st.container():
         st.write(
-            f"A report shows what {name} has practised, strengths and the areas to work on, with simple tips for helping. "
-            "It never includes their writing. The grown-up must press a confirm button in an email before any report is sent."
+            f"Add a parent or teacher to get {name}'s weekly report and, if you choose, Otis's feedback each time a piece "
+            "is marked. The weekly report never includes their writing. Feedback can quote a few of their words. "
+            "The grown-up must press a confirm button in an email before anything is sent."
         )
         msg = st.session_state.pop("_reports_msg", None)
         if msg:
@@ -74,6 +82,11 @@ def render_parent_reports(db, profile):
                                   on_click=_send_now, args=(db, r))
                     st.button("Remove", key=f"rep_rm_{r['id']}", use_container_width=True,
                               on_click=_remove, args=(db, student_id, r["id"]))
+                if r.get("status") != "unsubscribed" and "send_feedback" in r:
+                    fb_key = f"rep_fb_{r['id']}"
+                    st.session_state.setdefault(fb_key, bool(r["send_feedback"]))
+                    st.toggle("Email them the feedback on each marked piece", key=fb_key,
+                              on_change=_feedback_changed, args=(db, student_id, r["id"], fb_key))
 
         if not emailer.email_ready():
             st.info("Emailing is not switched on yet, so reports can't be sent. You can still download this week's report below.")
@@ -84,13 +97,14 @@ def render_parent_reports(db, profile):
                 rname = a.text_input("Their name")
                 role = b.selectbox("They are a", ["parent", "teacher"])
                 email = st.text_input("Their email address")
-                agreed = st.checkbox("A grown-up (parent, carer or teacher) is filling this in and agrees to receive reports.")
+                feedback = st.checkbox("Also email them Otis's feedback each time a piece is marked", value=True)
+                agreed = st.checkbox("A grown-up (parent, carer or teacher) is filling this in and agrees to receive these emails.")
                 if st.form_submit_button("Send the confirmation email", use_container_width=True):
                     if not agreed:
                         st.warning("Please tick the box first. A grown-up needs to agree.")
                     else:
                         ok, text = report_delivery.request_recipient(
-                            db, student_id, str(profile.get("display_name") or "Your child"), email, rname, role)
+                            db, student_id, str(profile.get("display_name") or "Your child"), email, rname, role, feedback)
                         (st.success if ok else st.warning)(text)
 
         st.markdown("---")

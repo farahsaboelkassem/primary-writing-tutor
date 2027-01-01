@@ -4,8 +4,9 @@ generate_ai_exam(...) returns the same "spec" dictionary as build_mock_exam in r
 so the on-screen quiz and the printable PDF work with it unchanged.
 
 Set ONE of these in Streamlit Cloud (App > Settings > Secrets):
-    ANTHROPIC_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY (GOOGLE_API_KEY also works)
+    ANTHROPIC_API_KEY, OPENAI_API_KEY, or OPENROUTER_API_KEY (free models only)
 Optional: AI_MODEL to use a different model from the default for that service.
+Gemini is not used: Google's Gemini API terms do not allow it in apps aimed at under-18s.
 """
 import json
 import os
@@ -19,6 +20,8 @@ from reading_content import LANGUAGE_SKILLS, READING_SKILLS, SKILL_BY_ID
 from reading_data import GENRE_LABEL, _build_question
 
 TIMEOUT = 180
+OPENROUTER_TIMEOUT = 75          # per free model; they can be busy, so move on to the next one
+OPENROUTER_MODELS = ("openrouter/free", "z-ai/glm-5.3:free")
 AGES = {"lower": ("Grades 1 to 2 (ages 5 to 7)", "80 to 150", "very short, clear sentences and everyday words"),
         "middle": ("Grades 3 to 4 (ages 7 to 9)", "180 to 280", "clear sentences, some longer ones, and a few new words"),
         "upper": ("Grades 5 to 6 (ages 9 to 11)", "300 to 420", "varied sentences and richer vocabulary")}
@@ -32,6 +35,40 @@ def _secret(name: str) -> str:
     except Exception:
         value = ""
     return str(value or os.environ.get(name, "")).strip()
+
+
+def _openrouter_key() -> str:
+    """The key at the top level, or inside an [openrouter] section, as app.py also allows."""
+    if key := _secret("OPENROUTER_API_KEY"):
+        return key
+    try:
+        section = st.secrets["openrouter"]
+        for name in ("api_key", "OPENROUTER_API_KEY", "openrouter_api_key", "key"):
+            if name in section and str(section[name]).strip():
+                return str(section[name]).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _ask_openrouter(key: str, prompt: str, model: str) -> str:
+    """Try the free models in turn. A model that is not free is never used."""
+    chosen = (model,) if model.endswith(":free") else ()
+    error = None
+    for name in dict.fromkeys(chosen + OPENROUTER_MODELS):
+        try:
+            r = requests.post(
+                "https://openrouter.ai/api/v1/chat/completions", timeout=OPENROUTER_TIMEOUT,
+                headers={"Authorization": f"Bearer {key}"},
+                json={"model": name, "max_tokens": 12000, "messages": [{"role": "user", "content": prompt}]})
+            r.raise_for_status()
+            if text := str(r.json()["choices"][0]["message"]["content"] or "").strip():
+                return text
+            raise ValueError("empty reply")
+        except Exception as exc:
+            print(f"[otis] reading: {name} failed: {exc}")
+            error = exc
+    raise ValueError("no free model could answer") from error
 
 
 def _ask_model(prompt: str) -> str:
@@ -53,15 +90,9 @@ def _ask_model(prompt: str) -> str:
                   "messages": [{"role": "user", "content": prompt}]})
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"]
-    if key := _secret("GEMINI_API_KEY") or _secret("GOOGLE_API_KEY"):
-        r = requests.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model or 'gemini-flash-latest'}:generateContent",
-            timeout=TIMEOUT, headers={"x-goog-api-key": key},
-            json={"contents": [{"parts": [{"text": prompt}]}],
-                  "generationConfig": {"responseMimeType": "application/json"}})
-        r.raise_for_status()
-        return "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"])
-    raise RuntimeError("No AI key found. Add ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY to the app's secrets.")
+    if key := _openrouter_key():
+        return _ask_openrouter(key, prompt, model)
+    raise RuntimeError("No AI key found. Add ANTHROPIC_API_KEY, OPENAI_API_KEY or OPENROUTER_API_KEY to the app's secrets.")
 
 
 def _prompt(band, genres, subgenres, skills, marks, difficulty, texts, language) -> str:

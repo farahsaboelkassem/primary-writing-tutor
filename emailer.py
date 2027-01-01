@@ -29,6 +29,11 @@ def link_secret():
     return get_setting("REPORT_LINK_SECRET") or get_setting("SUPABASE_SERVICE_KEY") or get_setting("SUPABASE_SERVICE_ROLE_KEY")
 
 
+def smtp_ready():
+    """True when the app can send an email at all."""
+    return all(get_setting(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM"))
+
+
 def email_ready():
     """True when everything needed to send reports is set up."""
     needed = ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "APP_URL")

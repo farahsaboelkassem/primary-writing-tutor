@@ -3905,7 +3905,12 @@ Return ONLY valid JSON in this exact shape:
 {AGE_BAND_GUIDANCE[age_band]}
 {SAFETY_RULES}
 """.strip()
-def block_feedback_prompt(age_band, subgenre, block_name, text, personal_instruction=""):
+def block_feedback_prompt(age_band, subgenre, block_name, text, personal_instruction="", wellbeing_check=True):
+    wellbeing_rule = (
+        "FIRST, CHECK: if the writer seems to describe something real and worrying happening to THEM (being hurt, "
+        "feeling unsafe or wanting to harm themselves), reply with only the word WELLBEING_CONCERN and nothing else. "
+        "Made-up drama, fantasy danger and fictional violence are NOT a concern."
+    ) if wellbeing_check else ""
     guidance = block_guidance_context(subgenre, age_band, [block_name])
     return f"""
 You are a warm, encouraging writing coach working with a student in {age_band}.
@@ -3919,6 +3924,8 @@ Apply the following genre-specific criteria when giving feedback:
 --- END ---
 
 {AGE_BAND_GUIDANCE[age_band]}
+
+{wellbeing_rule}
 
 Give short, kind, specific feedback in three parts:
 1) 🌟 One thing they did really well (be specific).
