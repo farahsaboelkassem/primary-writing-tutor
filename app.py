@@ -83,6 +83,7 @@ from session_store import (
     autosave_state, drop_invalid_choice, end_session, ensure_session, restore_state, resume_session, save_button, saved_note,
 )
 from writing_book import growth_line, render_book_note, render_writing_book, save_attempt, send_to_arena
+from writing_store import save_marked, save_part
 from safeguarding import (
     blocked_for, check_model_flags, clear_block, is_overridden, render_block, set_block, take_force,
 )
@@ -1884,6 +1885,10 @@ elif nav == NAV_DOJO:
                                         )
                                         st.session_state[fb_key] = fb
                                         award_xp(10, "🧱 Block Builder")
+                                        save_part(
+                                            get_db(), profile["student_id"], title=title, part=step_label, genre=genre,
+                                            subgenre=clean_subgenre, age_band=age_band, text=part_text, feedback=fb,
+                                        )
                                     except Exception as exc:
                                         print(f"[otis] block feedback failed: {exc}")
                                         st.error("Otis couldn't read that just now. Please try again in a moment.")
@@ -2106,6 +2111,11 @@ elif nav == NAV_ARENA:
                             book = save_attempt(
                                 get_db(), profile["student_id"], title=arena_prompt, prompt_text=arena_prompt,
                                 genre=str(arena_genre), subgenre=str(arena_subgenre or ""), text=writing_text, result=result,
+                            )
+                            # The record used to track progress and common weak spots (see writing_store.py).
+                            save_marked(
+                                get_db(), profile["student_id"], title=arena_prompt, genre=arena_genre,
+                                subgenre=arena_subgenre or rubric_key, age_band=age_band, text=writing_text, result=result,
                             )
                             result["book"] = book
                             if book.get("saved") and book.get("best_prev") is not None and total_score > int(book["best_prev"]):
