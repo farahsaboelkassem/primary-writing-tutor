@@ -1885,10 +1885,12 @@ elif nav == NAV_DOJO:
                                         )
                                         st.session_state[fb_key] = fb
                                         award_xp(10, "🧱 Block Builder")
-                                        save_part(
-                                            get_db(), profile["student_id"], title=title, part=step_label, genre=genre,
-                                            subgenre=clean_subgenre, age_band=age_band, text=part_text, feedback=fb,
-                                        )
+                                        # Not kept when a care message was shown, even if the child said it was a story.
+                                        if not is_overridden(dojo_key, part_text):
+                                            save_part(
+                                                get_db(), profile["student_id"], title=title, part=step_label, genre=genre,
+                                                subgenre=clean_subgenre, age_band=age_band, text=part_text, feedback=fb,
+                                            )
                                     except Exception as exc:
                                         print(f"[otis] block feedback failed: {exc}")
                                         st.error("Otis couldn't read that just now. Please try again in a moment.")
@@ -2113,10 +2115,12 @@ elif nav == NAV_ARENA:
                                 genre=str(arena_genre), subgenre=str(arena_subgenre or ""), text=writing_text, result=result,
                             )
                             # The record used to track progress and common weak spots (see writing_store.py).
-                            save_marked(
-                                get_db(), profile["student_id"], title=arena_prompt, genre=arena_genre,
-                                subgenre=arena_subgenre or rubric_key, age_band=age_band, text=writing_text, result=result,
-                            )
+                            # Not kept when a care message was shown, even if the child said it was a story.
+                            if not is_overridden("arena", writing_text):
+                                save_marked(
+                                    get_db(), profile["student_id"], title=arena_prompt, genre=arena_genre,
+                                    subgenre=arena_subgenre or rubric_key, age_band=age_band, text=writing_text, result=result,
+                                )
                             result["book"] = book
                             if book.get("saved") and book.get("best_prev") is not None and total_score > int(book["best_prev"]):
                                 award_xp(10, "📈 Rewriter")   # a new personal best on a piece written before
