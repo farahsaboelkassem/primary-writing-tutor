@@ -189,10 +189,16 @@ def _permission_tab(db):
              "If you turn a child off, their pieces stop being used from then on.")
     now = permissions(db)
     kids = _rows(lambda: db.table("student_profiles").select("student_id,display_name,grade_level").order("student_id"))
+    try:
+        agreed = {r["student_id"] for r in _rows(lambda: db.table("teaser_children").select("student_id").eq("training_consent", True).order("student_id"))}
+    except Exception:                       # teaser_setup.sql hasn't been run, so there are no such children yet
+        agreed = set()
     for kid in kids:
         sid, key = kid["student_id"], f"perm_{kid['student_id']}"
         st.session_state.setdefault(key, now.get(sid, False))
-        st.toggle(f"{kid.get('display_name') or sid} ({sid})", key=key, on_change=_permission_changed, args=(db, sid, key))
+        st.toggle(f"{kid.get('display_name') or sid} ({sid})", key=key, on_change=_permission_changed, args=(db, sid, key),
+                  # On the Try Otis page the parent chose for themselves, so a no can't be turned into a yes here.
+                  disabled=sid.startswith("try-") and sid not in agreed)
 
 
 def _check_tab(db):
