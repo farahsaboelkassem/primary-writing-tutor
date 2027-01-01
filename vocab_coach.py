@@ -118,10 +118,14 @@ def _match_case(original, new):
 
 
 def _swap(sentence, wrote, new):
-    """The sentence with `wrote` changed to `new`, or "" if it can't be done."""
+    """The sentence with `wrote` changed to `new` (and a/an put right), or "" if it can't be done."""
     def put(m):
-        return new[:1].upper() + new[1:] if m.group(0)[:1].isupper() else new
-    out, n = re.subn(r"(?<![A-Za-z])" + re.escape(wrote) + r"(?![A-Za-z])", put, sentence, count=1, flags=re.IGNORECASE)
+        article, old = m.group(1) or "", m.group(2)
+        if article:
+            vowel = re.match(r"(?!uni|use|usu|eu|one\b|once\b)[aeiou]|hour|honest|honou?r", new.lower())
+            article = article[0] + ("n" if vowel else "") + re.sub(r"^\w+", "", article)
+        return article + (new[:1].upper() + new[1:] if old[:1].isupper() else new)
+    out, n = re.subn(r"(?<![A-Za-z])(an?\s+)?(" + re.escape(wrote) + r")(?![A-Za-z])", put, sentence, count=1, flags=re.IGNORECASE)
     return out if n else ""
 
 
