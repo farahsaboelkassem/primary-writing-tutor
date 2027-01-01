@@ -99,7 +99,7 @@ class AI:
 @pytest.fixture
 def world(monkeypatch):
     db, mail = DB(), []
-    for k, v in {"SMTP_HOST": "h", "SMTP_USER": "u", "SMTP_PASSWORD": "p", "SMTP_FROM": "f@example.com", "APP_URL": "https://app.example",
+    for k, v in {to.SWITCH: "1", "SMTP_HOST": "h", "SMTP_USER": "u", "SMTP_PASSWORD": "p", "SMTP_FROM": "f@example.com", "APP_URL": "https://app.example",
                  "REPORT_LINK_SECRET": "test-secret", "SAFEGUARDING_EMAIL": "owner@example.com", "TEASER_INVITE_CODE": "dragon-club",
                  "OPENROUTER_API_KEY": "k", "GROQ_API_KEY": "g"}.items():
         monkeypatch.setenv(k, v)
@@ -111,8 +111,7 @@ def world(monkeypatch):
 
 
 def page(**params):
-    at = AppTest.from_file("app.py", default_timeout=60)
-    at.query_params["page"] = "try-otis"
+    at = AppTest.from_file("teaser_app.py", default_timeout=60)
     for k, v in params.items():
         at.query_params[k] = v
     at.run()
@@ -256,6 +255,19 @@ def test_launch_list(world):
     assert not db.data["launch_notify"]
 
 
-def test_full_app_still_asks_for_sign_in(world):
-    at = AppTest.from_file("app.py", default_timeout=60).run()
-    assert not at.exception and any(b.label == "Sign in" for b in at.button)
+def test_main_app_never_shows_the_teaser(world, monkeypatch):
+    _, token = child(world[0])
+    monkeypatch.delenv(to.SWITCH)
+    at = AppTest.from_file("app.py", default_timeout=60)
+    at.query_params.update({"page": "try-otis", "child": token})
+    at.run()
+    assert not at.exception and any(b.label == "Sign in" for b in at.button) and not at.text_area
+
+
+@pytest.mark.parametrize("params", [{"page": "check-marks"}, {"reset": "x"}, {"confirm": "x"}, {"unsub": "x"}, {"s": "x"}])
+def test_nothing_else_opens_from_the_teaser(world, monkeypatch, params):
+    monkeypatch.setenv("CHECK_MARKS_PASSCODE", "correct-horse-battery")
+    monkeypatch.setenv("DEV_SKIP_LOGIN", "1")
+    at = page(**params)
+    assert "More coming soon" in shown(at) and not at.sidebar.button
+    assert not any(b.label in ("Sign in", "Open") for b in at.button)
