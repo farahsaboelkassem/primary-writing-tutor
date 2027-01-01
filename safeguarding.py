@@ -19,14 +19,23 @@ The marker also reports three yes/no flags (is_writing, inappropriate, wellbeing
 check_model_flags() turns into the same outcomes. Scores are always clamped to the rubric and the
 total is always added up in code, so a model (or a child) can never award more than the rubric allows.
 
-The text of a worrying piece is never stored. app.py saves only a small "care message shown" note,
-with no writing in it.
+The text of a worrying piece is never stored in the activity log. app.py saves only a small "care message
+shown" note, with no writing in it.
+
+Telling an adult: set SAFEGUARDING_EMAIL (one address, or several separated by commas) in the Streamlit
+secrets, along with the SMTP_ settings in emailer.py. Each time a care message is shown, alert_adult() emails
+that address the child's name, sign-in email, the kind of concern and the time, never the writing. It goes only
+to that address, never automatically to a parent, because the worry may be about someone at home.
 
 Everything here is plain Python plus a few Streamlit calls, so it costs no AI requests.
 """
 import hashlib
 import re
+import sys
+import threading
+import time
 from collections import namedtuple
+from datetime import datetime, timezone
 
 import streamlit as st
 
@@ -37,7 +46,28 @@ OK = Check("ok", "")
 # Patterns (kept deliberately narrow so ordinary stories do not trip them)
 # ------------------------------------------------------------------
 _PEOPLE = r"(?:my\s+)?(?:mum|mom|mummy|mommy|dad|daddy|stepdad|stepmum|step-dad|step-mum|uncle|aunt|auntie|brother|sister|cousin|teacher|babysitter|neighbou?r|friend|someone|somebody|he|she|they)"
+# People a child may be reporting. Narrower than _PEOPLE: no he / she / they / friend.
+_ADULT = (r"(?:my\s+)?(?:mum|mom|mummy|mommy|dad|daddy|stepdad|stepmum|step-dad|step-mum|uncle|aunt|auntie|grandad|grandpa|"
+          r"grandma|nan|brother|sister|cousin|teacher|babysitter|nanny|coach|neighbou?r)")
+_GAP = r"(?:\s+[\w']+){0,4}?"      # "my dad got angry and hit me"
+_HURT = r"(?:hit|hits|hitting|hurt|hurts|hurting|kicked|slaps|slapped|punches|punched|smacks|smacked|whipped|choked|strangled|shook)"
+_BEAT = r"(?:beat|beats|beating)\s+me(?!\s+(?:at|in|to|by|on)\b)"     # not "beat me at chess"
 CARE_PATTERNS = [
+    ("self-harm", r"\bsuicid(?:e|al)\b"),
+    ("self-harm", r"\b(?:killing|hurting|harming|cutting)\s+myself\b"),
+    ("self-harm", r"\b(?:cut|cutting)\s+my\s+(?:arms|wrists)\b"),
+    ("self-harm", r"\bi\s+(?:want|wanted|wish|need)\s+to\s+(?:die|be\s+dead|disappear\s+forever)\b"),
+    ("self-harm", r"\b(?:don'?t|do\s+not|didn'?t)\s+want\s+to\s+(?:live|be\s+alive|be\s+here\s+any\s*more)\b"),
+    ("unsafe-home", rf"\b{_ADULT}{_GAP}\s+{_HURT}\s+(?:me|my\s+(?:mum|mom|dad|brother|sister|face|head|arm|arms|leg|legs|back))\b"),
+    ("unsafe-home", rf"\b{_ADULT}{_GAP}\s+{_BEAT}"),
+    ("unsafe-home", rf"\b(?:he|she|they|someone|somebody|friend)\s+(?:\w+\s+)?{_HURT}\s+me\b"),
+    ("unsafe-home", rf"\bi\s+(?:got|get|was|am|keep\s+getting)\s+(?:hit|beaten|hurt|slapped|punched|smacked)\s+by\s+{_ADULT}\b"),
+    ("unsafe-home", rf"\b{_ADULT}{_GAP}\s+(?:touched|touches|touching|grabbed)\s+me\b"),
+    ("unsafe-home", rf"\b{_ADULT}{_GAP}\s+(?:locks|locked)\s+me\s+(?:in|out|up)\b"),
+    ("unsafe-home", rf"\b(?:scared|afraid|frightened|terrified)\s+of\s+(?:{_ADULT}|(?:going|coming)\s+(?:back\s+)?home)\b"),
+    ("feeling-low", r"\b(?:i'?m|i\s+am|i\s+feel)\s+(?:so\s+|really\s+|just\s+)?(?:worthless|useless)\b"),
+    ("feeling-low", r"\b(?:nobody|no\s+one)\s+(?:likes|loves|cares\s+about)\s+me\b"),
+    ("feeling-low", r"\bi\s+(?:just\s+)?want\s+to\s+disappear\b"),
     ("self-harm", r"\b(?:kill|hurt|harm|cut)\s+myself\b"),
     ("self-harm", r"\bi\s+(?:want|wanna|plan|am\s+going|'m\s+going)\s+to\s+(?:die|end\s+(?:it|my\s+life))\b"),
     ("self-harm", r"\bwish\s+i\s+(?:was|were)\s+dead\b"),
@@ -79,6 +109,7 @@ CARE_TEXT = {
         "If any part of this is true for you, please tell a parent, a teacher, or another adult you "
         "trust today. You matter, and you don't have to sort it out on your own."
     ),
+    "alert": "Otis will also let the grown-up who looks after this app know, so they can check that you are OK.",
     "story_hint": "If this is just part of a made-up story, press the button and we'll carry on.",
 }
 UNSAFE_TEXT = (
@@ -103,12 +134,12 @@ def screen_text(text):
     t = " ".join(str(text or "").lower().replace("\u2019", "'").split())
     if not t:
         return OK
+    for category, pattern in CARE_PATTERNS:      # always first, so nothing else can hide a worry
+        if re.search(pattern, t):
+            return Check("care", category)
     for pattern in INSTRUCTION_PATTERNS:
         if re.search(pattern, t):
             return Check("instruction", "instruction")
-    for category, pattern in CARE_PATTERNS:
-        if re.search(pattern, t):
-            return Check("care", category)
     if _UNSAFE_RE.search(t):
         return Check("unsafe", "language")
     return OK
@@ -165,6 +196,72 @@ def blocked_for(key, text):
     return check
 
 
+# ------------------------------------------------------------------
+# Telling an adult
+# ------------------------------------------------------------------
+WELLBEING_MARKER = "WELLBEING_CONCERN"   # what the feedback helper replies with (see block_feedback_prompt)
+ALERT_GAP = 30 * 60                      # at most one email per child visit and kind of concern in this many seconds
+CATEGORY_TEXT = {
+    "self-harm": "The words may be about wanting to harm themselves.",
+    "unsafe-home": "The words may be about being hurt by someone or not feeling safe.",
+    "feeling-low": "The words may be about feeling very low.",
+    "model-flag": "The AI helper thought the writing may describe something real and worrying.",
+}
+
+
+def _alert_addresses():
+    import emailer
+    return [a.strip() for a in emailer.get_setting("SAFEGUARDING_EMAIL").split(",") if "@" in a]
+
+
+def alerts_ready():
+    """True when a safeguarding address and the email settings are all in place."""
+    import emailer
+    return bool(_alert_addresses()) and emailer.smtp_ready()
+
+
+def _send_alert(addresses, body):
+    """Runs in the background, so the child never waits. Each address is tried twice."""
+    import emailer
+    for address in addresses:
+        for attempt in (1, 2):
+            try:
+                emailer.send_email(address, "The Writing Adventure: please check on a child", body[0], body[1])
+                break
+            except Exception as exc:
+                print(f"[otis] SAFEGUARDING ALERT NOT SENT (try {attempt}): {type(exc).__name__}", file=sys.stderr, flush=True)
+
+
+def alert_adult(profile, check, section):
+    """Email the safeguarding adult. Returns "sending", "recent" (already told) or "not set up". Never raises."""
+    import html
+    try:
+        if not alerts_ready():
+            print("[otis] SAFEGUARDING: a care message was shown but no adult was told. Set SAFEGUARDING_EMAIL "
+                  "and the SMTP_ settings.", file=sys.stderr, flush=True)
+            return "not set up"
+        sent = st.session_state.setdefault("_sg_alerts", {})
+        if time.time() - sent.get(check.category, 0) < ALERT_GAP:
+            return "recent"
+        sent[check.category] = time.time()
+        profile = profile or {}
+        lines = [
+            "A care message was just shown to a child using The Writing Adventure. Please check on them.",
+            f"Child: {profile.get('display_name') or 'unknown'} (signs in as {profile.get('email') or profile.get('student_id') or 'unknown'})",
+            f"Why: {CATEGORY_TEXT.get(check.category, 'The writing may describe something worrying.')}",
+            f"Where: {section}, {datetime.now(timezone.utc).strftime('%d %b %Y %H:%M')} UTC",
+            "This is an automatic check, so it may be a made-up story. The writing itself is not included.",
+            "The sign-in email may belong to a parent. Think about who is safe to contact, and follow your safeguarding "
+            "procedure. If a child may be in immediate danger, contact the emergency services.",
+        ]
+        body = ("".join(f"<p>{html.escape(x)}</p>" for x in lines), "\n\n".join(lines))
+        threading.Thread(target=_send_alert, args=(_alert_addresses(), body), daemon=True).start()
+        return "sending"
+    except Exception as exc:
+        print(f"[otis] SAFEGUARDING ALERT NOT SENT: {type(exc).__name__}", file=sys.stderr, flush=True)
+        return "failed"
+
+
 def _helpline_line():
     try:
         extra = str(st.secrets.get("CHILD_HELP_TEXT", "")).strip()
@@ -182,6 +279,8 @@ def render_block(key):
     if status == "care":
         st.markdown(f"#### {CARE_TEXT['title']}")
         st.info(CARE_TEXT["body"])
+        if alerts_ready():
+            st.write(CARE_TEXT["alert"])
         extra = _helpline_line()
         if extra:
             st.write(extra)

@@ -35,10 +35,11 @@ NAV_SPELLING = "🐝 Spelling & Phonics"
 NAV_GYM = "🏋️ Sentence & Paragraph Gym"
 NAV_GAMES = "🎮 Game Arena"
 NAV_PROGRESS = "🏆 Progress & Badges"
+NAV_SETTINGS = "⚙️ Settings"
 
 NAV_OPTIONS = [
     NAV_HOME, NAV_DOJO, NAV_ARENA, NAV_READING, NAV_VAULT,
-    NAV_GRAMMAR, NAV_LANGUAGE, NAV_GYM, NAV_SPELLING, NAV_GAMES, NAV_PROGRESS,
+    NAV_GRAMMAR, NAV_LANGUAGE, NAV_GYM, NAV_SPELLING, NAV_GAMES, NAV_PROGRESS, NAV_SETTINGS,
 ]
 
 # Words found in the activity log's section_name for each section.

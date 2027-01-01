@@ -1,7 +1,7 @@
 """Send the weekly progress reports. Run it on a schedule (see .github/workflows/weekly_reports.yml).
 
     python send_reports.py              send every report that is due (weekly: every 6+ days)
-    python send_reports.py --dry-run    show who would get one, send nothing
+    python send_reports.py --dry-run    show how many would go out, send nothing
     python send_reports.py --force      send to everyone confirmed, even if one went recently
 
 Needs these environment variables: SUPABASE_URL, SUPABASE_SERVICE_KEY, SMTP_HOST, SMTP_PORT,
@@ -30,8 +30,8 @@ def main():
     due = report_delivery.due_recipients(db, force=args.force)
     print(f"{len(due)} report(s) due.")
     sent = failed = 0
-    for recipient in due:
-        label = f"{recipient['email']} (student {recipient['student_id']})"
+    for n, recipient in enumerate(due, start=1):
+        label = f"report {n}"     # never an email or a name: anyone can read this log while the GitHub repo is public
         if args.dry_run:
             print(f"  would send to {label}")
             continue
@@ -41,7 +41,7 @@ def main():
             print(f"  sent to {label}")
         except Exception as exc:          # one bad address must not stop the rest
             failed += 1
-            print(f"  FAILED for {label}: {exc}")
+            print(f"  FAILED for {label}: {type(exc).__name__}")
     print(f"Done. Sent {sent}, failed {failed}.")
     return 0 if failed == 0 else 2
 

@@ -71,21 +71,23 @@ from games_arena import render_games_arena
 from sentence_linking_arena import render_sentence_linking_arena
 from writing_madlib import render_madlib
 from lesson_catalog import catalog_for
-from parent_reports import handle_report_links, render_parent_reports
+from parent_reports import handle_report_links
+from report_delivery import send_feedback
+from settings_page import render_settings
 from next_steps import build_next_steps, render_next_steps
 from spelling_arena import SPELLING_UNIVERSE_CSS, render_spelling_arena
 from landing_page import (
     HOME_UNIVERSE_CSS, NAV_ARENA, NAV_DOJO, NAV_GAMES, NAV_GRAMMAR, NAV_HOME, NAV_LANGUAGE, NAV_OPTIONS,
-    NAV_PROGRESS, NAV_READING, NAV_SPELLING, NAV_VAULT, apply_pending_nav, go_to, render_home,
+    NAV_PROGRESS, NAV_READING, NAV_SETTINGS, NAV_SPELLING, NAV_VAULT, apply_pending_nav, go_to, render_home,
 )
 from otis_mascot import otis_face, otis_uri, render_otis_mascot
 from session_store import (
-    autosave_state, drop_invalid_choice, end_session, ensure_session, restore_state, resume_session, save_button, saved_note,
+    autosave_state, drop_invalid_choice, end_session, ensure_session, remember_browser, restore_state, resume_session, save_button, saved_note,
 )
 from writing_book import growth_line, render_book_note, render_writing_book, save_attempt, send_to_arena
 from writing_store import save_marked, save_part
 from safeguarding import (
-    blocked_for, check_model_flags, clear_block, is_overridden, render_block, set_block, take_force,
+    WELLBEING_MARKER, Check, alert_adult, blocked_for, check_model_flags, clear_block, is_overridden, render_block, set_block, take_force,
 )
 from auth_progress import (
     render_auth_page,
@@ -138,6 +140,7 @@ if not profile:
 
 # Stay signed in after a refresh, and put back any work in progress.
 ensure_session(profile["student_id"])
+remember_browser()
 restore_state(profile["student_id"])
 
 # ------------------------------------------------------------------
@@ -713,10 +716,6 @@ st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 # ------------------------------------------------------------------
 # AI Provider Configuration & Model Routing
 # ------------------------------------------------------------------
-GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-GEMINI_TEXT_MODEL = "gemini-3.5-flash-lite"
-GEMINI_VISION_MODEL = "gemini-3.5-flash-lite"
-
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 APP_TITLE = "The Writing Adventure"
 APP_REFERER = "https://the-writing-adventure.streamlit.app"
@@ -727,13 +726,13 @@ FREE_ROUTER = "openrouter/free"
 FREE_TEXT_MODELS = [
     FREE_ROUTER,
     "meta-llama/llama-3.3-70b-instruct:free",
-    "mistralai/mistral-small-3.1-24b-instruct:free",
-    "google/gemma-3-27b-it:free",
+    "z-ai/glm-5.3:free",
+    "google/gemma-4-26b-a4b-it:free",
 ]
 FREE_VISION_MODELS = [
     FREE_ROUTER,
-    "mistralai/mistral-small-3.1-24b-instruct:free",
-    "google/gemma-3-27b-it:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "google/gemma-4-26b-a4b-it:free",
 ]
 MODEL_TIMEOUT = 25.0   # give up on a busy model quickly and try the next one
 
@@ -756,6 +755,7 @@ MAX_TOKENS = {
     "mark": 4096,
     "next_steps": 900,
     "vocab_coach": 900,
+    "reading_mark": 900,
     "quiz": 2048,
     "transcribe": 1500,
 }
@@ -771,17 +771,6 @@ def get_secret(name, default=""):
                 return str(st.secrets[k]).strip()
     except Exception:
         pass
-
-    if name.upper() == "GEMINI_API_KEY":
-        try:
-            for sec_name in ("gemini", "google", "GEMINI", "GOOGLE"):
-                if sec_name in st.secrets:
-                    sec = st.secrets[sec_name]
-                    for k in ("api_key", "GEMINI_API_KEY", "gemini_api_key", "key"):
-                        if k in sec and str(sec[k]).strip():
-                            return str(sec[k]).strip()
-        except Exception:
-            pass
 
     if name.upper() == "OPENROUTER_API_KEY":
         try:
@@ -816,7 +805,7 @@ def get_secret(name, default=""):
 
 
 # ------------------------------------------------------------------
-# Multi-Provider Client & Resilient Fallback Loop (Gemini First)
+# Multi-Provider Client & Resilient Fallback Loop (OpenRouter First)
 # ------------------------------------------------------------------
 @st.cache_resource
 def get_provider_client(api_key, base_url, use_openrouter_headers=False):
@@ -837,19 +826,12 @@ def get_provider_client(api_key, base_url, use_openrouter_headers=False):
 
 
 def _build_attempt_targets(models=None):
-    """Build ordered provider targets: Gemini first, then OpenRouter free models, Groq, and Mistral."""
+    """Build ordered provider targets: OpenRouter free models, then Groq and Mistral if they have keys.
+
+    Gemini is deliberately not used, even if a key is set: Google's Gemini API terms do not allow it in an app
+    that is aimed at, or likely to be used by, under-18s (https://ai.google.dev/gemini-api/terms)."""
     targets = []
     is_vision = models == FREE_VISION_MODELS
-
-    gemini_key = get_secret("GEMINI_API_KEY")
-    if gemini_key:
-        targets.append({
-            "provider": "Gemini",
-            "api_key": gemini_key,
-            "base_url": GEMINI_BASE_URL,
-            "model": GEMINI_VISION_MODEL if is_vision else GEMINI_TEXT_MODEL,
-            "or_headers": False,
-        })
 
     or_key = get_secret("OPENROUTER_API_KEY")
     if or_key:
@@ -891,13 +873,13 @@ def _build_attempt_targets(models=None):
 
 
 def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, timeout=None, budget=None):
-    """Try Gemini first, then OpenRouter free models and any other configured providers.
+    """Try the OpenRouter free models first, then any other configured providers (never Gemini, see above).
 
     budget: the most seconds to spend in total. Once it is nearly used up after a failure, stop trying more models,
     so a child is never left waiting through every model in turn."""
     targets = _build_attempt_targets(models=models)
     if not targets:
-        print("[otis] no API keys configured (checked GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY)")
+        print("[otis] no API keys configured (checked OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY)")
         raise RuntimeError("Otis can't reach its helper right now. Please tell your teacher or parent.")
 
     errors = []
@@ -1163,9 +1145,7 @@ def badge_labels():
 
 
 def personal_instruction():
-    name = st.session_state.get("student_name", "").strip()
-    if name:
-        return f"Address the student warmly by their first name ({name})."
+    # The child's name is never sent to the AI service.
     return "Address the student warmly as 'young writer'."
 
 
@@ -1183,11 +1163,13 @@ def _score_int(value):
 
 
 def _log_care(check, section):
-    """Remember that a care message was shown. Only the category is saved, never the writing."""
+    """Remember that a care message was shown, and alert the safeguarding adult.
+    Only the category is saved or emailed, never the writing."""
     if check is not None and check.status == "care":
+        alert = alert_adult(st.session_state.get("student_profile"), check, section)
         safe_log_activity(
             "wellbeing_flag", section, "Care message shown", xp_earned=0,
-            details={"category": check.category},
+            details={"category": check.category, "alert": alert},
         )
 
 
@@ -1874,23 +1856,31 @@ elif nav == NAV_DOJO:
                                 st.session_state.pop(fb_key, None)
                                 _log_care(blocked, "Writing Dojo")
                             else:
+                                story_ok = is_overridden(dojo_key, part_text)
                                 with st.spinner("Otis is reading your section..."):
                                     try:
                                         fb = call_openrouter(
                                             [{"role": "user", "content": block_feedback_prompt(
-                                                age_band, subgenre, step_label, part_text, personal_instruction()
+                                                age_band, subgenre, step_label, part_text, personal_instruction(),
+                                                wellbeing_check=not story_ok,
                                             )}],
                                             max_tokens=MAX_TOKENS["feedback"],
                                             temperature=0.6,
                                         )
-                                        st.session_state[fb_key] = fb
-                                        award_xp(10, "🧱 Block Builder")
-                                        # Not kept when a care message was shown, even if the child said it was a story.
-                                        if not is_overridden(dojo_key, part_text):
-                                            save_part(
-                                                get_db(), profile["student_id"], title=title, part=step_label, genre=genre,
-                                                subgenre=clean_subgenre, age_band=age_band, text=part_text, feedback=fb,
-                                            )
+                                        if WELLBEING_MARKER in fb and not story_ok:
+                                            flag = Check("care", "model-flag")
+                                            st.session_state.pop(fb_key, None)
+                                            set_block(dojo_key, flag, part_text)
+                                            _log_care(flag, "Writing Dojo")
+                                        else:
+                                            st.session_state[fb_key] = fb
+                                            award_xp(10, "🧱 Block Builder")
+                                            # Not kept when a care message was shown, even if the child said it was a story.
+                                            if not is_overridden(dojo_key, part_text):
+                                                save_part(
+                                                    get_db(), profile["student_id"], title=title, part=step_label, genre=genre,
+                                                    subgenre=clean_subgenre, age_band=age_band, text=part_text, feedback=fb,
+                                                )
                                     except Exception as exc:
                                         print(f"[otis] block feedback failed: {exc}")
                                         st.error("Otis couldn't read that just now. Please try again in a moment.")
@@ -1973,11 +1963,10 @@ elif nav == NAV_ARENA:
         st.session_state["arena_text"] = join_text(st.session_state.get("arena_text", ""), spoken)
     writing_text = st.text_area(
         "Your Writing",
-        value=st.session_state.get("arena_text", ""),
+        key="arena_text",   # a key, not value=: with value= the box was rebuilt and lost every second edit
         height=240,
         placeholder=f"Paste or type your story, report, letter, or essay here (aim for {full_marks_words(age_band)}+ words so Otis can see all your skills)...",
     )
-    st.session_state["arena_text"] = writing_text
 
     wc = word_count(writing_text)
     if wc < full_marks_words(age_band):
@@ -2122,6 +2111,10 @@ elif nav == NAV_ARENA:
                                     subgenre=arena_subgenre or rubric_key, age_band=age_band, text=writing_text, result=result,
                                 )
                             result["book"] = book
+                            # If a care message was shown for this piece, nothing is emailed: the worry may be about the reader.
+                            if not is_overridden("arena", writing_text):
+                                send_feedback(get_db(), profile["student_id"], profile.get("display_name"),
+                                              arena_prompt or arena_subgenre or rubric_key, result)
                             if book.get("saved") and book.get("best_prev") is not None and total_score > int(book["best_prev"]):
                                 award_xp(10, "📈 Rewriter")   # a new personal best on a piece written before
                     except Exception as exc:
@@ -2195,7 +2188,11 @@ elif nav == NAV_ARENA:
 # VIEW: READING
 # ==================================================================
 elif nav == NAV_READING:
-    render_reading_section(bubble=render_otis_bubble)
+    render_reading_section(bubble=render_otis_bubble, tools={
+        "ask_json": lambda prompt: call_json(prompt, "reading_mark", temperature=0.1, budget=50),
+        "log": safe_log_activity,
+        "on_care": lambda check: _log_care(check, "Reading"),
+    })
 
 # ==================================================================
 # VIEW 3: VOCABULARY & LANGUAGE
@@ -2375,7 +2372,10 @@ elif nav == NAV_PROGRESS:
             )
 
     st.markdown("---")
-    render_parent_reports(get_db(), profile)
+    st.caption("👪 Parents and teachers: weekly reports and feedback emails are now in ⚙️ Settings, in the menu.")
+
+elif nav == NAV_SETTINGS:
+    render_settings(get_db(), profile)
 
 else:
     st.warning(f"No page is connected to the menu item '{nav}' yet.")

@@ -8,6 +8,7 @@ What is NOT in a report, on purpose: the child's own writing, and any safeguardi
 need a proper school or family process, not an automatic email.
 """
 import html
+import re
 from datetime import datetime, timedelta, timezone
 from xml.sax.saxutils import escape as xml_escape
 
@@ -33,6 +34,7 @@ PARENT_TIPS = {
     "Ww": "Practise a few tricky words little and often: say the word in chunks, then write it from memory.",
     "lesson": "Revisit this lesson together for 10 minutes, then ask them to explain the rule in their own words.",
     "spelling": "Re-read the rule card together, then do the practice drill again to beat the best score.",
+    "reading": "Read a short text together, then ask them to point to the words that prove each answer.",
     "practice": "Short, regular sessions (about 10 minutes, 3 or 4 times a week) work better than one long session.",
 }
 
@@ -53,7 +55,7 @@ def _rows(db, table, student_col, student_id, columns="*", limit=None, order=Non
             q = q.limit(limit)
         return q.execute().data or []
     except Exception as exc:
-        print(f"[otis] report: could not read {table}: {exc}")
+        print(f"[otis] report: could not read {table}: {type(exc).__name__}")
         return []
 
 
@@ -77,7 +79,7 @@ def collect(db, student_id):
             r["lesson_id"]: r for r in (db.table("spelling_lessons").select("lesson_id,title,lesson_number").execute().data or [])
         }
     except Exception as exc:
-        print(f"[otis] report: could not read spelling lessons: {exc}")
+        print(f"[otis] report: could not read spelling lessons: {type(exc).__name__}")
     return {
         "profile": profile,
         "activities": _rows(db, "student_activity_log", "student_id", student_id, limit=500, order="created_at"),
@@ -120,6 +122,15 @@ def build_report(raw, days=7, now=None):
             "title": str(a.get("item_title") or "Piece of writing"),
             "score": str(a.get("score_or_grade") or ""),
         })
+
+    readings, read_got, read_total = [], 0, 0
+    for a in sorted((a for a in acts if a.get("section_name") == "Reading"), key=lambda a: a.get("created_at", "")):
+        m = re.fullmatch(r"(\d+)/(\d+)", str(a.get("score_or_grade") or ""))
+        if m and int(m[2]):
+            read_got, read_total = read_got + int(m[1]), read_total + int(m[2])
+            when = _when(a.get("created_at"))
+            readings.append({"date": when.strftime("%d %b") if when else "", "title": str(a.get("item_title") or "Reading"),
+                             "score": m[0]})
 
     totals = {k: [0, 0] for k in SKILL_KEYS}
     used = 0
@@ -173,6 +184,12 @@ def build_report(raw, days=7, now=None):
         weak.append({"area": "Grammar" if info["section_word"] == "grammar" else "Language",
                      "text": f"'{info['title']}' is still tricky ({int(round(ratio * 100))}% of questions correct).",
                      "tip": PARENT_TIPS["lesson"]})
+    if read_total:
+        pct = int(round(100 * read_got / read_total))
+        if pct < 60:
+            weak.append({"area": "Reading", "text": f"Scored {pct}% on this period's reading questions.", "tip": PARENT_TIPS["reading"]})
+        elif pct >= 80:
+            strengths.append(f"Reading questions are going well ({pct}% correct).")
     mastered = 0
     for r in raw.get("spelling", []):
         total = int(r.get("total_questions") or 0)
@@ -214,6 +231,7 @@ def build_report(raw, days=7, now=None):
         "streak": streak,
         "sections": sections,
         "pieces": pieces,
+        "readings": readings[-8:],
         "skills": skills,
         "trend": trend,
         "vocab_total": len(raw.get("vocab", [])),
@@ -257,6 +275,9 @@ def report_html(r, unsubscribe_url=""):
     if r["pieces"]:
         parts.append(block("Writing marked this week", '<table style="width:100%;border-collapse:collapse;">' +
                            rows([(f'{_h(p["date"])} &middot; {_h(p["title"])}', _h(p["score"])) for p in r["pieces"]]) + "</table>"))
+    if r.get("readings"):
+        parts.append(block("Reading scores", '<table style="width:100%;border-collapse:collapse;">' +
+                           rows([(f'{_h(p["date"])} &middot; {_h(p["title"])}', _h(p["score"])) for p in r["readings"]]) + "</table>"))
     if r["skills"]:
         parts.append(block("Writing skills (last 5 pieces)", '<table style="width:100%;border-collapse:collapse;">' +
                            rows([(_h(s["label"]), f'{_h(s["level"])} ({s["pct"]}%)') for s in r["skills"]]) + "</table>"))
@@ -282,6 +303,8 @@ def report_text(r, unsubscribe_url=""):
     lines += ["", "PRACTICE THIS WEEK"] + [f"- {s['name']}: {s['count']}" for s in r["sections"]]
     if r["pieces"]:
         lines += ["", "WRITING MARKED"] + [f"- {p['date']} {p['title']}: {p['score']}" for p in r["pieces"]]
+    if r.get("readings"):
+        lines += ["", "READING SCORES"] + [f"- {p['date']} {p['title']}: {p['score']}" for p in r["readings"]]
     if r["skills"]:
         lines += ["", "WRITING SKILLS"] + [f"- {s['label']}: {s['level']} ({s['pct']}%)" for s in r["skills"]]
     if r["strengths"]:
@@ -334,6 +357,9 @@ def report_pdf(r):
     if r["pieces"]:
         story += [P("Writing marked this week", h2),
                   table([["Date", "Piece", "Mark"]] + [[p["date"], p["title"], p["score"]] for p in r["pieces"]], [25 * mm, 100 * mm, 25 * mm])]
+    if r.get("readings"):
+        story += [P("Reading scores", h2),
+                  table([["Date", "Reading", "Score"]] + [[p["date"], p["title"], p["score"]] for p in r["readings"]], [25 * mm, 100 * mm, 25 * mm])]
     if r["skills"]:
         story += [P("Writing skills (last 5 pieces)", h2),
                   table([["Skill", "Level", "Share of marks"]] + [[s["label"], s["level"], f"{s['pct']}%"] for s in r["skills"]], [80 * mm, 40 * mm, 30 * mm])]

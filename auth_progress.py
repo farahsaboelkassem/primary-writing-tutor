@@ -7,6 +7,8 @@ from datetime import datetime, timedelta, timezone
 import streamlit as st
 from supabase import create_client, Client
 
+import account_email
+import emailer
 import pin_security
 
 def _get_secret_value(*names: str) -> str:
@@ -216,7 +218,8 @@ def _record_failure(supabase, profile) -> str | None:
     return _lock_message(LOCK_MINUTES) if locked else None
 
 
-def sign_up_student(display_name: str, email: str, pin_code: str) -> tuple[bool, str]:
+def sign_up_student(display_name: str, email: str, pin_code: str, code_checked: bool = False) -> tuple[bool, str]:
+    """Make an account. When the app can send email, a code is emailed first and (True, "") means "now ask for it"."""
     clean_name = (display_name or "").strip()
     clean_email = normalize_email(email)
     clean_pin = (pin_code or "").strip()
@@ -237,6 +240,10 @@ def sign_up_student(display_name: str, email: str, pin_code: str) -> tuple[bool,
     )
     if existing.data:
         return False, "That email already has an account. Please use Sign in instead."
+    if not code_checked:
+        if emailer.smtp_ready():
+            return account_email.start_signup({"name": clean_name, "email": clean_email, "pin": clean_pin})
+        print("[otis] sign-up without checking the email address: the SMTP_ settings are missing")
 
     payload = {
         # The email is unique, so it doubles as the account ID. Two students with the same name never clash.
@@ -264,6 +271,25 @@ def sign_up_student(display_name: str, email: str, pin_code: str) -> tuple[bool,
         st.session_state["student_profile"] = public_profile(res.data[0])
         return True, f"Welcome, {clean_name}! Your account is ready."
     return False, "Could not create the account. Please check your Supabase connection."
+
+
+def set_new_pin(student_id: str, pin_code: str) -> tuple[bool, str]:
+    """Used by the 'forgot my PIN' link. Also unlocks the account and signs out every device."""
+    clean_pin = (pin_code or "").strip()
+    if not clean_pin.isdigit() or not (4 <= len(clean_pin) <= 8):
+        return False, "Please choose a PIN with 4 to 8 numbers."
+    supabase = get_supabase_client()
+    table = supabase.table("student_profiles")
+    table.update({"pin_hash": pin_security.hash_pin(clean_pin, _pepper()), "pin_code": ""}).eq("student_id", student_id).execute()
+    for job, query in (
+        ("unlock", supabase.table("student_profiles").update({"failed_attempts": 0, "locked_until": None})),
+        ("sign out other devices", supabase.table("student_sessions").delete()),
+    ):
+        try:
+            query.eq("student_id", student_id).execute()
+        except Exception as exc:
+            print(f"[otis] PIN reset: could not {job}: {type(exc).__name__}")
+    return True, "Your new PIN is ready. You can sign in with it now."
 
 
 def sign_in_student(email_or_name: str, pin_code: str) -> tuple[bool, str]:
@@ -563,6 +589,28 @@ def logged_before(section_name: str, item_title: str, activity_type: str | None 
         return False
 
 
+def logged_scores(section_name: str) -> dict:
+    """{lesson title: (score, total, tries)} from the activity log: the best saved score for each lesson in a section."""
+    profile = st.session_state.get("student_profile")
+    if not profile:
+        return {}
+    rows = (
+        get_supabase_client().table("student_activity_log").select("item_title,score_or_grade")
+        .eq("student_id", profile["student_id"]).eq("section_name", section_name)
+        .eq("activity_type", "quiz").limit(1000).execute().data or []
+    )
+    best = {}
+    for r in rows:
+        m = re.fullmatch(r"(\d+)/(\d+)", str(r.get("score_or_grade") or ""))
+        if not m or not int(m[2]):
+            continue
+        score, total = int(m[1]), int(m[2])
+        old = best.get(r.get("item_title"), (0, 1, 0))
+        keep = (score, total) if score / total >= old[0] / old[1] else old[:2]
+        best[r.get("item_title")] = (*keep, old[2] + 1)
+    return best
+
+
 def distinct_logged_titles(section_name: str, activity_type: str = "quiz") -> int:
     """How many different items the student has finished in a section (used for 'practised 5 lessons' badges)."""
     profile = st.session_state.get("student_profile")
@@ -798,7 +846,7 @@ AUTH_HERO_HTML = (   # {otis} is filled in when the page is drawn
 
 AUTH_NOTE_HTML = (
     '<div class="auth-note">Ask a parent or teacher to help with your email if you are not sure. '
-    'It is only used to sign you in.</div>'
+    'It is used to sign you in and to reset your PIN.</div>'
 )
 
 AUTH_ERROR_TEXT = "Could not reach the sign-in service: {kind}: {detail}"
@@ -809,10 +857,87 @@ def _auth_error(exc: Exception) -> str:
     return AUTH_ERROR_TEXT.format(kind=type(exc).__name__, detail=detail)
 
 
+def _render_code_form() -> None:
+    st.info(f"We sent a code to **{st.session_state['_signup']['email']}**. Type it here to finish.")
+    with st.form("signup_code"):
+        typed = st.text_input("The 6 numbers from the email", max_chars=10)
+        if st.form_submit_button("Finish my account", use_container_width=True):
+            details, msg = account_email.check_code(typed)
+            if details:
+                try:
+                    ok, msg = sign_up_student(details["name"], details["email"], details["pin"], code_checked=True)
+                except Exception as exc:
+                    ok, msg = False, _auth_error(exc)
+                if ok:
+                    st.session_state.pop("_signup", None)
+                    st.rerun()
+            st.error(msg)
+    if st.button("Start again", use_container_width=True):
+        st.session_state.pop("_signup", None)
+        st.rerun()
+
+
+def _render_reset_form(token: str) -> None:
+    if st.session_state.get("_pin_reset_done"):
+        st.success(st.session_state["_pin_reset_done"])
+    else:
+        row = account_email.reset_account(get_supabase_client(), token)
+        if row is None:
+            st.error("This link has been used, has run out, or is not right. You can ask for a new one.")
+        else:
+            with st.form("new_pin"):
+                st.markdown(f"**Choose a new PIN for {str(row.get('email') or '')}**")
+                new_pin = st.text_input("New PIN (4 to 8 numbers)", type="password")
+                again = st.text_input("Type it again", type="password")
+                if st.form_submit_button("Save my new PIN", use_container_width=True):
+                    if new_pin != again:
+                        st.error("The two PINs do not match. Please try again.")
+                    else:
+                        try:
+                            ok, msg = set_new_pin(row["student_id"], new_pin)
+                        except Exception as exc:
+                            ok, msg = False, _auth_error(exc)
+                        if ok:
+                            st.session_state["_pin_reset_done"] = msg
+                            st.rerun()
+                        st.error(msg)
+    if st.button("Go to sign in", use_container_width=True):
+        st.session_state.pop("_pin_reset_done", None)
+        st.query_params.pop("reset", None)
+        st.rerun()
+
+
+def _render_forgot_pin() -> None:
+    with st.expander("I forgot my PIN"):
+        if not emailer.email_ready():
+            st.write("Ask the grown-up who looks after this app to help you.")
+            return
+        with st.form("forgot_pin"):
+            email = normalize_email(st.text_input("The email you sign in with"))
+            if st.form_submit_button("Email me a link", use_container_width=True):
+                if not EMAIL_PATTERN.match(email):
+                    st.error("Please enter a real email address, like name@example.com.")
+                    return
+                try:
+                    account_email.send_reset(get_supabase_client(), email)
+                    st.success("If that email has an account, a link is on its way. It works for 30 minutes.")
+                except Exception as exc:
+                    print(f"[otis] PIN reset failed: {type(exc).__name__}")
+                    st.error("The email could not be sent just now. Please try again in a few minutes.")
+
+
 def render_auth_page() -> None:
     st.markdown(AUTH_CSS, unsafe_allow_html=True)
     from otis_mascot import otis_face
     st.markdown(AUTH_HERO_HTML.replace("{otis}", otis_face("76px")), unsafe_allow_html=True)
+
+    reset_token = st.query_params.get("reset")
+    if reset_token:
+        _render_reset_form(str(reset_token))
+        return
+    if st.session_state.get("_signup"):
+        _render_code_form()
+        return
 
     tab_signin, tab_signup = st.tabs(["🔑 Sign in", "🌟 Create account"])
 
@@ -831,6 +956,7 @@ def render_auth_page() -> None:
                     st.rerun()
                 else:
                     st.error(msg)
+        _render_forgot_pin()
 
     with tab_signup:
         with st.form("signup_form", clear_on_submit=False):

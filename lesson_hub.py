@@ -15,7 +15,7 @@ import re
 
 import streamlit as st
 
-from auth_progress import distinct_logged_titles, logged_before
+from auth_progress import distinct_logged_titles, logged_before, logged_scores
 
 from stages import GRADES, content_level
 
@@ -513,6 +513,25 @@ def render_topic_hub(c, level_key, level):
         _topic_page(c, level_key, topic, mine, only_mine)
 
 
+def _load_saved_progress(c, levels):
+    """Once per visit: fill in lessons finished on earlier visits from the child's activity log."""
+    flag = _k(c, "log_loaded")
+    if st.session_state.get(flag):
+        return
+    try:
+        scores = logged_scores(c["section"])
+    except Exception as exc:
+        print(f"[otis] could not read earlier lessons: {exc}")
+        return
+    st.session_state[flag] = True
+    best = st.session_state.setdefault(_k(c, "best"), {})
+    for level_key, level in levels.items():
+        for lesson in level["lessons"]:
+            found = scores.get(str(lesson.get("title") or lesson["id"]))
+            if found:
+                best.setdefault(level_key_for(c, level_key, lesson["id"]), {"best": found[0], "total": found[1], "tries": found[2]})
+
+
 # ------------------------------------------------------------------
 # Entry point
 # ------------------------------------------------------------------
@@ -536,6 +555,7 @@ def render_hub(c):
     if not levels:
         st.error(c.get("missing", "The lessons file is missing. Put it in the same folder as app.py, then restart the app."))
         return
+    _load_saved_progress(c, levels)
     if len(levels) == 1:  # one level for everyone, grouped into topics and subtopics
         only_key, only_level = next(iter(levels.items()))
         if only_level.get("topics") and all(t.get("subtopics") for t in only_level["topics"]):
