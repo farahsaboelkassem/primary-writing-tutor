@@ -6,6 +6,7 @@ import re
 
 from stage_content import EARLY_CHECKLISTS, EARLY_FEATURES, EARLY_FICTION, MARKING
 from stages import AGE_BANDS, content_level  # the three school stages live in stages.py
+from writing_store import MISTAKE_TYPES
 
 # ------------------------------------------------------------------
 # Age Bands, Rubrics & Marking Rules
@@ -4117,9 +4118,10 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
         '  "wish": "<one actionable next step>",\n'
         + next_lessons_line
         + dice_line +
-        '  "fixes": [{"wrote": "<exact words from the text>", "better": "<corrected words>", "why": "<5 to 10 words a child understands>"}]\n'
+        '  "fixes": [{"wrote": "<exact words from the text>", "better": "<corrected words>", "why": "<5 to 10 words a child understands>", "type": "<one MISTAKE TYPE>"}]\n'
         '}'
     )
+    parts.append("MISTAKE TYPE, for each fix, is exactly one of: " + "; ".join(MISTAKE_TYPES) + ".")
     parts.append("fixes: list at most 3 real spelling, punctuation or grammar mistakes, copying the exact words the student wrote. Use [] if there are none.")
     parts.append("If wellbeing_concern is true, do not mention it in the comments; the app handles it separately.")
     parts.append(SAFETY_RULES)
