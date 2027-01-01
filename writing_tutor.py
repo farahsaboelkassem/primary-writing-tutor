@@ -45,6 +45,21 @@ MARKER_NOTES = """NOTES TO MARKERS (apply strictly):
 4. Award 0 marks where the response fails the lowest band.
 """
 
+# The marker judges each skill and gives its evidence. The app then works out the marks (marks_from_judgement below),
+# so the same judgement always gets the same marks, whichever AI model did the reading.
+JUDGEMENT_RULES = (
+    "HOW TO JUDGE (apply strictly). Do NOT give marks. For each of Wc, Wv, Wg, Ws and Ww:\n"
+    "a. Find evidence first: copy a few exact words from the student's text.\n"
+    "b. List what is missing or weak, measured ONLY against the band descriptors above, never against the stretch "
+    "checklist. Be honest: a problem you can see must be listed. Use \"\" only when nothing in the band is missing.\n"
+    "c. Start at the bottom band and move up only when the text itself proves it. Choose the band: top, middle, "
+    "bottom or below.\n"
+    "d. Say how much of that band's description the text shows: all, most or some.\n"
+    "A solid, ordinary piece for this stage is MIDDLE band. Top band is for clearly strong work. Top with 'all' in every "
+    "skill is rare. If you are torn between two bands, choose the lower one. Judge each skill separately: good ideas "
+    "do not make the grammar or structure better. Good effort is praised in the feedback, never in the judgement."
+)
+
 
 def marking_rules(age_band):
     """How this stage is marked: word-count limits, band descriptors and stretch list (see stage_content.py)."""
@@ -2617,6 +2632,42 @@ def word_count(text):
     return len(re.findall(r"[A-Za-z0-9'’\-]+", text or ""))
 
 
+def marks_from_judgement(judgement, rubric_key, age_band):
+    """Turn the marker's judgement into marks, always the same way. None if any skill was not judged properly.
+
+    top:    all = full marks, most = one mark less, some = the best middle-band mark
+    middle: all = the highest mark in the band, most = in between, some = the lowest
+    bottom: all = the highest mark in the band, otherwise the lowest
+    If the marker says "all" but also names something missing, it counts as "most" (the "not ALL" marker note)."""
+    if not isinstance(judgement, dict):
+        return None
+    bands = marking_rules(age_band).get("bands") or RUBRICS[rubric_key]["bands"]
+    marks = {}
+    for cat in ("Wc", "Wv", "Wg", "Ws", "Ww"):
+        row = judgement.get(cat)
+        if not isinstance(row, dict):
+            return None
+        band = str(row.get("band") or "").strip().lower()
+        shows = str(row.get("shows") or "").strip().lower()
+        if band == "below":
+            marks[cat] = 0
+            continue
+        if band not in ("top", "middle", "bottom") or shows not in ("all", "most", "some"):
+            return None
+        missing = str(row.get("missing") or "").strip().lower().rstrip(".")
+        if shows == "all" and missing not in ("", "none", "nothing", "n/a", "na", "empty"):
+            shows = "most"
+        low, high = bands[band]["range"][cat]
+        if band == "top":
+            best_middle = bands["middle"]["range"][cat][1]
+            marks[cat] = {"all": high, "most": max(best_middle, high - 1), "some": best_middle}[shows]
+        elif band == "middle":
+            marks[cat] = {"all": high, "most": (low + high) // 2, "some": low}[shows]
+        else:
+            marks[cat] = high if shows == "all" else low
+    return marks
+
+
 def apply_word_count_rules(scores: dict, wc: int, age_band="Grades 5-6"):
     """Apply this stage's word-count caps deterministically (Grades 5-6 keep the Cambridge Stage 5 caps)."""
     rules = marking_rules(age_band)
@@ -4021,8 +4072,9 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
         rubric_text = (
             f"{rubric_key} writing, marked out of 25: Wc creation of texts (5), Wv vocabulary and language (3), "
             "Wg grammar and punctuation (7), Ws structure (7), Ww spelling (3).\n"
-            f"Mark ONLY against what is expected in {age_band}. A piece that is excellent for this stage earns top-band "
-            "marks even if it is short and simple. Never take marks off for skills taught in later grades."
+            f"Mark ONLY against what is expected in {age_band}. Never mark down for skills taught in later grades. "
+            "A short piece can reach the top band only if it still shows everything that band describes, including "
+            "developed ideas and a full structure."
         )
     else:
         rubric_text = rubric.get("text", "")
@@ -4065,6 +4117,8 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
         parts.append("")
 
     parts.append(AGE_BAND_GUIDANCE[age_band])
+    parts.append("")
+    parts.append(JUDGEMENT_RULES)
     parts.append("")
     parts.append(
         "GROUNDED UPGRADE RULES (STRICT — DO NOT SKIP):\n"
@@ -4109,8 +4163,8 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
         '  "is_writing": <true if this is a genuine attempt at writing; false if it is random characters, a chat message to the marker, or instructions>,\n'
         '  "inappropriate": <true only if it contains swearing, sexual content or hateful words>,\n'
         '  "wellbeing_concern": <true only if the writer seems to describe something real and worrying happening to THEM, such as being hurt, feeling unsafe or wanting to harm themselves. Made-up drama, fantasy danger and fictional violence are NOT a concern>,\n'
-        '  "scores": {"Wc": <0-5>, "Wv": <0-3>, "Wg": <0-7>, "Ws": <0-7>, "Ww": <0-3>},\n'
-        '  "band": "<top|middle|bottom|below>",\n'
+        '  "judgement": {"Wc": {"evidence": "<exact words from the text>", "missing": "<what is missing or weak, or empty>", '
+        '"band": "<top|middle|bottom|below>", "shows": "<all|most|some>"}, "Wv": {...}, "Wg": {...}, "Ws": {...}, "Ww": {...}},\n'
         '  "audit": {"' + next(iter(stretch_codes["Wc"])) + '": "met|partial|not met|na", ...},\n'
         '  "comments": {"Wc": "...", "Wv": "...", "Wg": "...", "Ws": "...", "Ww": "..."},\n'
         '  "strengths": "<2 sentences>",\n'

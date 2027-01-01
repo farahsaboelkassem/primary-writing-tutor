@@ -37,6 +37,7 @@ from writing_tutor import (
     stretch_list,
     SUBGENRE_ICONS,
     apply_word_count_rules,
+    marks_from_judgement,
     block_extra_help_prompt,
     block_feedback_prompt,
     get_blocks,
@@ -1064,14 +1065,14 @@ def call_json(prompt_text, task_key, models=None, temperature=0.55, budget=None,
     return found["data"]
 
 
-def usable_marking(data):
-    """A marking must have real scores. Without this, a reply with none was shown to the child as 0 out of 25."""
+def usable_marking(data, rubric_key, age_band, overridden=False):
+    """A marking must judge every skill. Without this, a reply with nothing in it was shown to the child as 0 out of 25."""
     if not isinstance(data, dict):
         return False
-    if check_model_flags(data):
-        return True                       # a care or safety flag always counts, with or without scores
-    scores = data.get("scores")
-    return isinstance(scores, dict) and all(str(scores.get(k, "")).strip() for k in ("Wc", "Wv", "Wg", "Ws", "Ww"))
+    flag = check_model_flags(data)
+    if flag and not (flag.status == "care" and overridden):
+        return True                       # a care or safety flag always counts, even if no skill was judged
+    return marks_from_judgement(data.get("judgement"), rubric_key, age_band) is not None
 
 
 def friendly_error(exc):
@@ -1231,16 +1232,6 @@ def personal_instruction():
 # ------------------------------------------------------------------
 # Marking helpers: safe scores, care notes, and the gentle results screen
 # ------------------------------------------------------------------
-def _score_int(value):
-    """Turn whatever the marker returned (3, 3.6, "3", "3/5", None) into a whole number, or 0."""
-    try:
-        if isinstance(value, str):
-            value = value.split("/")[0]
-        return int(round(float(value)))
-    except Exception:
-        return 0
-
-
 def _log_care(check, section):
     """Remember that a care message was shown, and alert the safeguarding adult.
     Only the category is saved or emailed, never the writing."""
@@ -2086,9 +2077,9 @@ elif nav == NAV_ARENA:
                                 dice_words=[i["word"] for i in dice_items] if use_dice else None,
                             ),
                             "mark",
-                            temperature=0.3,
+                            temperature=0.0,   # the same piece should get the same marks
                             budget=150,
-                            valid=usable_marking,
+                            valid=lambda data: usable_marking(data, rubric_key, age_band, is_overridden("arena", writing_text)),
                         )
                         flag = check_model_flags(result)
                         if flag and not (flag.status == "care" and is_overridden("arena", writing_text)):
@@ -2097,18 +2088,15 @@ elif nav == NAV_ARENA:
                             _log_care(flag, "Marking Arena")
                         else:
                             clear_block("arena")
+                            marked_by = str(st.session_state.get("last_model_used", ""))
                             max_map = RUBRICS[rubric_key]["max"]
-                            raw_scores = result.get("scores") if isinstance(result.get("scores"), dict) else {}
-                            clamped = {
-                                k: max(0, min(max_map[k], _score_int(raw_scores.get(k, 0))))
-                                for k in ("Wc", "Wv", "Wg", "Ws", "Ww")
-                            }
-                            final_scores, cap_note = apply_word_count_rules(clamped, wc, age_band)
+                            judged = marks_from_judgement(result.get("judgement"), rubric_key, age_band)
+                            if judged is None:
+                                raise ValueError("The marker did not judge every skill.")
+                            final_scores, cap_note = apply_word_count_rules(judged, wc, age_band)
                             total_score = sum(final_scores.values())
-                            band_val = str(result.get("band", "")).strip().lower()
-                            if band_val not in ("top", "middle", "bottom", "below"):
-                                r = total_score / max(1, sum(max_map.values()))
-                                band_val = "top" if r >= 0.7 else "middle" if r >= 0.4 else "bottom" if r >= 0.2 else "below"
+                            r = total_score / max(1, sum(max_map.values()))
+                            band_val = "top" if r >= 0.7 else "middle" if r >= 0.4 else "bottom" if r >= 0.2 else "below"
                             result["band"] = band_val
                             result["scores"] = final_scores
                             result["total"] = total_score
@@ -2172,6 +2160,7 @@ elif nav == NAV_ARENA:
                                     "ww_score": final_scores["Ww"],
                                     "word_count": int(wc),
                                     "band": str(result.get("band", "") or ""),
+                                    "marked_by": marked_by,
                                     "feedback": summary_fb[:4000],
                                 },
                             )
