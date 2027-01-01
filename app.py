@@ -40,6 +40,7 @@ from writing_tutor import (
     marks_from_judgement,
     block_extra_help_prompt,
     block_feedback_prompt,
+    canonical_subgenre,
     get_blocks,
     get_carousel_cards,
     get_checklist_items,
@@ -88,6 +89,7 @@ from session_store import (
 )
 from writing_book import growth_line, render_book_note, render_writing_book, save_attempt, send_to_arena
 from writing_store import save_marked, save_part
+import otis_helper
 from safeguarding import (
     WELLBEING_MARKER, Check, alert_adult, blocked_for, check_model_flags, clear_block, is_overridden, render_block, set_block, take_force,
 )
@@ -860,8 +862,8 @@ def _failure_reason(errors):
     return "the AI service could not be reached. The app's logs have the details."
 
 
-def _ask_one_model(target, messages, max_tokens, temperature, seconds, as_json):
-    """One request to one model, stopped after `seconds` whatever happens."""
+def _ask_one_model(target, messages, max_tokens, temperature, seconds, as_json, task=""):
+    """One request to one model, stopped after `seconds` whatever happens. task: what it is for (see otis_helper.Allowance)."""
     client = get_provider_client(target["api_key"], target["base_url"], target["or_headers"])
     args = dict(model=target["model"], messages=messages, max_tokens=max_tokens, temperature=temperature)
     extras = {}
@@ -875,6 +877,8 @@ def _ask_one_model(target, messages, max_tokens, temperature, seconds, as_json):
     def ask(**more):
         # A thread, because the library's timeout restarts whenever the service sends anything to keep the line open.
         left = max(1.0, ends - time.time())
+        if target["or_headers"]:
+            otis_helper.allowance.sent(task)
         pool = ThreadPoolExecutor(max_workers=1)
         try:
             return pool.submit(client.chat.completions.create, timeout=left, **args, **more).result(timeout=left)
@@ -945,12 +949,13 @@ def _build_attempt_targets(models=None):
     return targets
 
 
-def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, timeout=None, budget=None, check=None):
+def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, timeout=None, budget=None, check=None, task=""):
     """Try the OpenRouter free models first, then any other configured providers (never Gemini, see above).
 
     budget: the most seconds to spend in total. Once it is nearly used up after a failure, stop trying more models,
     so a child is never left waiting through every model in turn.
-    check: for JSON answers. Called with the reply; if it raises ValueError, the next model is tried."""
+    check: for JSON answers. Called with the reply; if it raises ValueError, the next model is tried.
+    task: what it is for. The last part of OpenRouter's daily allowance is only for marking and reading handwriting."""
     targets = _build_attempt_targets(models=models)
     if not targets:
         print("[otis] no API keys configured (checked OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY)")
@@ -960,6 +965,8 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
     errors = []
     auth_failures = 0
     started = time.time()
+    saving, refused = False, False           # kept for marking; OpenRouter's own limit reached
+    otis_helper.allowance.sync(get_secret("OPENROUTER_API_KEY"))
 
     for t in targets:
         per_try = timeout or MODEL_TIMEOUT
@@ -969,10 +976,14 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
                 errors.append("time budget used up")
                 break
             per_try = min(per_try, max(5, left))
-        if t["provider"] == "OpenRouter" and any("per-day" in e for e in errors):
-            continue                      # the daily allowance is shared by all the free models
+        if t["provider"] == "OpenRouter":
+            if refused or any("per-day" in e for e in errors):
+                continue                  # the limits are shared by all the free models
+            if not otis_helper.allowance.may_use(task):
+                saving = True
+                continue
         try:
-            text = _ask_one_model(t, messages, max_tokens, temperature, per_try, as_json=check is not None)
+            text = _ask_one_model(t, messages, max_tokens, temperature, per_try, as_json=check is not None, task=task)
             if check:
                 try:
                     check(text)
@@ -984,6 +995,8 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
             msg = str(exc)
             errors.append(f"{t['provider']}/{t['model']}: {msg[:250]}")
             low = msg.lower()
+            if t["provider"] == "OpenRouter" and otis_helper.allowance.failed(exc):
+                refused = True
             if getattr(exc, "status_code", None) == 401 or "invalid api key" in low or "api_key_invalid" in low:
                 auth_failures += 1
             continue
@@ -992,6 +1005,13 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
         print("[otis] all configured providers rejected their API keys")
         raise AIError("Otis can't reach its helper right now. Please tell your teacher or parent.",
                       "the AI key in the app's secrets was refused. It may be mistyped, expired or deleted.")
+
+    if saving and not errors:
+        if task in otis_helper.IMPORTANT:
+            raise AIError("Otis has run out of marking for today. Your writing is safe, so please try again tomorrow.",
+                          "the free AI allowance for today is used up. It starts again at midnight UTC.")
+        raise AIError("Otis is saving the rest of today's thinking for marking. Please try this again tomorrow.",
+                      "most of today's free AI allowance is used, and the rest is kept for marking.")
 
     ilog("[otis] every configured provider/model failed: " + " || ".join(errors))
     raise AIError("Otis is very busy right now. Please try again in a moment.", _failure_reason(errors))
@@ -1061,8 +1081,20 @@ def call_json(prompt_text, task_key, models=None, temperature=0.55, budget=None,
         timeout={"mark": MARK_TIMEOUT, "vocab_coach": 40.0}.get(task_key),
         budget=budget,
         check=check,
+        task=task_key,
     )
     return found["data"]
+
+
+def own_helper(task, job, *args, **kwargs):
+    """Let Otis's built-in helper try a small job first. None means it isn't sure, so the caller asks the AI."""
+    try:
+        answer = job(*args, **kwargs)
+    except Exception as exc:
+        print(f"[otis] built-in helper: {task} failed, asking the AI: {type(exc).__name__}: {exc}")
+        answer = None
+    otis_helper.allowance.job(task, own=bool(answer))
+    return answer or None
 
 
 def usable_marking(data, rubric_key, age_band, overridden=False):
@@ -1140,6 +1172,7 @@ def transcribe_handwriting(uploaded_files):
         transcription_messages(images_b64),
         models=FREE_VISION_MODELS,
         max_tokens=MAX_TOKENS["transcribe"],
+        task="transcribe",
         temperature=0.1,
     )
 
@@ -1497,7 +1530,7 @@ def render_block_checklist(subgenre: str, age_band: str, target_blocks):
 from story_dice import clear_story_dice, current_dice, render_dice_bonus, render_story_dice, score_dice_bonus
 from lesson_hub import render_hub
 from question_bank import bank_questions, bank_record
-from vocabulary_vault import render_vocabulary_vault, render_guide_extras
+from vocabulary_vault import load_items, render_vocabulary_vault, render_guide_extras
 from vocab_coach import clean_vocab_coach, enough_upgrades, local_coach, render_vocab_coach, vocab_coach_prompt
 try:
     from language_lessons import LEVELS as LANGUAGE_LEVELS
@@ -1747,11 +1780,20 @@ elif nav == NAV_DOJO:
             if gen_prompt_btn:
                 with st.spinner("Otis is crafting your writing prompt..."):
                     try:
-                        idea = call_json(
-                            whole_prompt_idea_prompt(genre, subgenre, age_band, user_topic),
-                            "whole_prompt",
-                            temperature=0.8,
-                        )
+                        # No topic typed: one of Otis's own ideas this child hasn't had yet. Otherwise ask the AI.
+                        seen_ideas = st.session_state.setdefault("_ideas_seen", [])
+                        idea = None
+                        if not user_topic.strip():
+                            idea = own_helper("whole_prompt", otis_helper.idea, canonical_subgenre(subgenre),
+                                              content_level(age_band), seen_ideas)
+                        if idea:
+                            seen_ideas.append(idea["topic"])
+                        else:
+                            idea = call_json(
+                                whole_prompt_idea_prompt(genre, subgenre, age_band, user_topic),
+                                "whole_prompt",
+                                temperature=0.8,
+                            )
                         st.session_state[whole_prompt_key] = idea
                         award_xp(5)
                     except Exception as exc:
@@ -1869,7 +1911,10 @@ elif nav == NAV_DOJO:
                     if st.button(f"✨ Extra Help: Vocabulary & Key Phrases", key=f"btn_guide_{step_slug}"):
                         with st.spinner(f"Finding {age_band} vocabulary & key phrases for {step_label}..."):
                             try:
-                                guide_data = call_json(
+                                guide_data = own_helper(
+                                    "block_guide", otis_helper.guide, canonical_subgenre(subgenre), step_label,
+                                    content_level(age_band), load_items(),
+                                ) or call_json(
                                     block_extra_help_prompt(
                                         age_band,
                                         genre,
@@ -1929,13 +1974,21 @@ elif nav == NAV_DOJO:
                                 story_ok = is_overridden(dojo_key, part_text)
                                 with st.spinner("Otis is reading your section..."):
                                     try:
-                                        fb = call_openrouter(
+                                        # A piece that set off the care message always goes to the AI.
+                                        fb = None if story_ok else own_helper(
+                                            "feedback", otis_helper.feedback, part_text, content_level(age_band),
+                                            genre == "Fiction", target_blocks,
+                                            [label for b in target_blocks for _, label in get_checklist_items(subgenre, age_band, b)],
+                                            subgenre=subgenre,
+                                        )
+                                        fb = fb or call_openrouter(
                                             [{"role": "user", "content": block_feedback_prompt(
                                                 age_band, subgenre, step_label, part_text, personal_instruction(),
                                                 wellbeing_check=not story_ok,
                                             )}],
                                             max_tokens=MAX_TOKENS["feedback"],
                                             temperature=0.6,
+                                            task="feedback",
                                         )
                                         if WELLBEING_MARKER in fb and not story_ok:
                                             flag = Check("care", "model-flag")
@@ -1953,7 +2006,8 @@ elif nav == NAV_DOJO:
                                                 )
                                     except Exception as exc:
                                         print(f"[otis] block feedback failed: {exc}")
-                                        st.error("Otis couldn't read that just now. Please try again in a moment.")
+                                        st.error(str(exc) if isinstance(exc, AIError) else
+                                                 "Otis couldn't read that just now. Please try again in a moment.")
 
                     render_block(dojo_key)
                     if st.session_state.get(fb_key):
@@ -2213,7 +2267,10 @@ elif nav == NAV_ARENA:
             with st.spinner("Otis is choosing your next steps..."):
                 try:
                     cat_text, cat_index = catalog_for(age_band, get_db())
-                    out = call_json(next_steps_prompt(res, cat_text, writing_text), "next_steps", temperature=0.3, budget=45)
+                    own_picks = own_helper("next_steps", otis_helper.next_lessons, writing_text, content_level(age_band),
+                                           res.get("scores") or {}, RUBRICS[rubric_key]["max"], res.get("fixes"), cat_index)
+                    out = {"next_lessons": own_picks} if own_picks else call_json(
+                        next_steps_prompt(res, cat_text, writing_text), "next_steps", temperature=0.3, budget=45)
                     res["next_lessons"] = out.get("next_lessons", []) if isinstance(out, dict) else []
                     res["next_steps"], res["fixes"] = build_next_steps(res, cat_index, writing_text)
                     res.pop("next_lessons", None)
@@ -2247,7 +2304,12 @@ elif nav == NAV_ARENA:
                 except Exception as coach_exc:
                     ilog(f"[otis] vocabulary coach found too little: {coach_exc}")
                     best = max(answers, key=lambda a: len(a["upgrades"]), default={"upgrades": []})
-                    res["vocab_coach"] = best if best["upgrades"] else local_coach(coach_text, res.get("genre"))
+                    if not best["upgrades"]:     # no AI answer at all: Otis's own helper, then the plain word swaps
+                        own = own_helper("vocab_coach", otis_helper.coach, coach_text, content_level(age_band),
+                                         res.get("genre") or "", res.get("subgenre") or rubric_key)
+                        best = clean_vocab_coach(own, coach_text, res.get("genre"))
+                        best = {**best, "backup": True} if best["upgrades"] else local_coach(coach_text, res.get("genre"))
+                    res["vocab_coach"] = best
             res.pop("vocab_pending", None)
             st.session_state["last_marking"] = res
 
