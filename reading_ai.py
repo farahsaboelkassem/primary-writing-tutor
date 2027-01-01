@@ -21,7 +21,8 @@ from reading_data import GENRE_LABEL, _build_question
 
 TIMEOUT = 180
 OPENROUTER_TIMEOUT = 75          # per free model; they can be busy, so move on to the next one
-OPENROUTER_MODELS = ("openrouter/free", "z-ai/glm-5.3:free")
+# Same order and reasons as FREE_TEXT_MODELS in app.py.
+OPENROUTER_MODELS = ("z-ai/glm-5.3:free", "recursive/flint-v1.1:free", "google/gemma-4-31b-it:free", "openrouter/free")
 AGES = {"lower": ("Grades 1 to 2 (ages 5 to 7)", "80 to 150", "very short, clear sentences and everyday words"),
         "middle": ("Grades 3 to 4 (ages 7 to 9)", "180 to 280", "clear sentences, some longer ones, and a few new words"),
         "upper": ("Grades 5 to 6 (ages 9 to 11)", "300 to 420", "varied sentences and richer vocabulary")}
@@ -60,7 +61,7 @@ def _ask_openrouter(key: str, prompt: str, model: str) -> str:
             r = requests.post(
                 "https://openrouter.ai/api/v1/chat/completions", timeout=OPENROUTER_TIMEOUT,
                 headers={"Authorization": f"Bearer {key}"},
-                json={"model": name, "max_tokens": 12000, "messages": [{"role": "user", "content": prompt}]})
+                json={"model": name, "max_tokens": 12000, "reasoning": {"effort": "low"}, "messages": [{"role": "user", "content": prompt}]})
             r.raise_for_status()
             if text := str(r.json()["choices"][0]["message"]["content"] or "").strip():
                 return text
