@@ -88,6 +88,7 @@ from session_store import (
 )
 from writing_book import growth_line, render_book_note, render_writing_book, save_attempt, send_to_arena
 from writing_store import save_marked, save_part
+import check_marks
 from safeguarding import (
     WELLBEING_MARKER, Check, alert_adult, blocked_for, check_model_flags, clear_block, is_overridden, render_block, set_block, take_force,
 )
@@ -131,6 +132,11 @@ def get_db():
 
 # Links in report emails (confirm / stop) work without signing in.
 if handle_report_links(get_db()):
+    st.stop()
+
+# The owner's page for checking Otis's marks. It has its own passcode and no menu link (see check_marks.py).
+if check_marks.wanted():
+    check_marks.render_check_marks(get_db())
     st.stop()
 
 if not profile:
