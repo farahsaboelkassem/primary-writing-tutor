@@ -2,10 +2,11 @@
 
 What it does without any AI request
   feedback()     "Check this part" in the Writing Dojo: one strength, one fix, one wish, from the child's own words
-  coach()        the two word upgrades and two linking phrases after a piece is marked
   next_lessons() which lessons to suggest after marking
   idea()         a writing prompt when the child leaves the topic box empty
   guide()        "Extra Help" words and phrases for a part
+
+  coach()        word upgrades and linking phrases after marking, only as a backup when the AI can't answer
 
 Every one of these returns None when the helper isn't sure, and app.py then asks the AI as before. Marking,
 reading handwriting, a child's own topic and the AI quiz always go to the AI.
@@ -616,7 +617,7 @@ def word_upgrades(text, n=2):
         used.add(hit)
         wrote = re.search(r"\b" + word + r"\b", hit, re.I).group(0)
         out.append({"wrote": wrote, "better": better[:3], "meaning": meanings.get(better[0], ""),
-                    "example": _swap_word(hit, word, better[0])[:170]})
+                    "example": _swap_word(hit, word, better[0])[:170], "sentence": hit})
         if len(out) == n:
             break
     return out
@@ -662,19 +663,23 @@ def link_phrases(text, level, kind, n=2):
         head = s.split()[0]
         keep = head in ("I",) or head.startswith("I'") or (head.rstrip("'s") in names and head.lower() not in model().get("common", {}))
         rest = s if keep else s[:1].lower() + s[1:]
-        out.append({"phrase": p, "wrote": "", "where": f"before your sentence starting \"{' '.join(s.split()[:5])}\"", "example": f"{p} {rest}"[:170]})
+        out.append({"phrase": p, "wrote": "", "where": f"before your sentence starting \"{' '.join(s.split()[:5])}\"", "example": f"{p} {rest}"[:170], "sentence": s})
     return out[:n]
 
 
 def coach(text, level, genre, subgenre):
-    """Two word upgrades and two linking phrases in the shape vocab_coach.py uses, or None if the writing doesn't offer them."""
+    """Word upgrades and linking phrases from the child's own sentences, in the shape vocab_coach.py uses, or None.
+    Only the backup: the AI goes first, because it can follow the meaning and suggest technical terms."""
     kind = writing_kind(genre, subgenre)
     if not model() or not kind or level == "upper" or not readable(text):
         return None                       # older children, reports and arguments need suggestions that follow the meaning
-    words, links = word_upgrades(text, 2), link_phrases(text, level, kind, 2)
-    for item in words + links:
+    out = [{"kind": "word", "wrote": w["wrote"], "better": w["better"], "why": w["meaning"], "sentence": w["sentence"],
+            "example": w["example"]} for w in word_upgrades(text, 2)]
+    out += [{"kind": "link", "wrote": "", "better": [p["phrase"]], "why": "it shows your reader the order things happen",
+             "sentence": p["sentence"], "example": p["example"]} for p in link_phrases(text, level, kind, 2)]
+    for item in out:
         item["example"] = re.sub(r"\bi\b(?!\.)", "I", item["example"])
-    return {"weak_words": words, "phrases": links} if words and links and len(words) + len(links) >= 3 else None
+    return {"upgrades": out} if out else None
 
 
 # ------------------------------------------------------------------
@@ -801,7 +806,7 @@ def guide(genre_key, label, level, vault_items):
 # ------------------------------------------------------------------
 # Today's OpenRouter allowance
 # ------------------------------------------------------------------
-IMPORTANT = ("mark", "transcribe")     # only these may use the last part of the day's allowance
+IMPORTANT = ("mark", "transcribe", "vocab_coach")     # only these may use the last part of the day's allowance
 RESERVE = 0.30
 
 

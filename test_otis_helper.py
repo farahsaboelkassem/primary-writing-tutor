@@ -4,6 +4,7 @@ import pytest
 import otis_helper as oh
 import otis_helper_bank as bank
 from safeguarding import screen_text
+from vocab_coach import clean_vocab_coach
 from writing_tutor import FICTION_STYLES, NON_FICTION_SUBGENRES, PERSUASIVE_LAYOUTS, canonical_subgenre
 
 STORY = ('The dragon crept into the misty forest. "Who is there?" whispered Leo. The trees were tall and the path was narrow. '
@@ -73,9 +74,12 @@ def test_lessons_follow_the_marker():
     assert picks == ["k2_agreement"]
 
 
-def test_phrases_keep_names_capital():
-    out = oh.coach("It was a big park. The dog ran to the lake. Sam went down the hill. He saw a nice boat.", "middle", "Fiction", "Adventure")
-    assert "Moments later, Sam went down the hill." in [p["example"] for p in out["phrases"]]
+def test_backup_suggestions_come_from_the_writing():
+    text = "It was a big park. The dog ran to the lake. Sam went down the hill. He saw a nice boat."
+    raw = oh.coach(text, "middle", "Fiction", "Adventure")
+    kept = clean_vocab_coach(raw, text, "Fiction")["upgrades"]
+    assert len(kept) == len(raw["upgrades"]) >= 3 and all(u["sentence"] in text for u in kept)
+    assert "Moments later, Sam went down the hill." in [u["example"] for u in kept]
 
 
 def test_every_genre_has_ideas():

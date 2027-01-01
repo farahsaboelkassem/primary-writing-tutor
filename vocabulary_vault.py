@@ -21,7 +21,7 @@ Run vault_lists_setup.sql once to add them. Until then everything still works fo
 saves into the single older list.
 
 Other parts of the app can add to a student's list with vault_add(), or show add buttons with
-render_guide_extras() (Writing Dojo) and render_arena_suggestions() (Marking Arena).
+render_guide_extras() (Writing Dojo). render_arena_suggestions() is no longer shown: see vocab_coach.py.
 """
 import hashlib
 import html

@@ -37,6 +37,7 @@ from writing_tutor import (
     stretch_list,
     SUBGENRE_ICONS,
     apply_word_count_rules,
+    marks_from_judgement,
     block_extra_help_prompt,
     block_feedback_prompt,
     canonical_subgenre,
@@ -763,7 +764,7 @@ MAX_TOKENS = {
     "worksheet": 2048,
     "mark": 4096,
     "next_steps": 900,
-    "vocab_coach": 900,
+    "vocab_coach": 2000,
     "reading_mark": 900,
     "quiz": 2048,
     "transcribe": 1500,
@@ -1077,7 +1078,7 @@ def call_json(prompt_text, task_key, models=None, temperature=0.55, budget=None,
         models=models or FREE_TEXT_MODELS,
         max_tokens=MAX_TOKENS[task_key],
         temperature=temperature,
-        timeout=MARK_TIMEOUT if task_key == "mark" else None,
+        timeout={"mark": MARK_TIMEOUT, "vocab_coach": 40.0}.get(task_key),
         budget=budget,
         check=check,
         task=task_key,
@@ -1096,14 +1097,14 @@ def own_helper(task, job, *args, **kwargs):
     return answer or None
 
 
-def usable_marking(data):
-    """A marking must have real scores. Without this, a reply with none was shown to the child as 0 out of 25."""
+def usable_marking(data, rubric_key, age_band, overridden=False):
+    """A marking must judge every skill. Without this, a reply with nothing in it was shown to the child as 0 out of 25."""
     if not isinstance(data, dict):
         return False
-    if check_model_flags(data):
-        return True                       # a care or safety flag always counts, with or without scores
-    scores = data.get("scores")
-    return isinstance(scores, dict) and all(str(scores.get(k, "")).strip() for k in ("Wc", "Wv", "Wg", "Ws", "Ww"))
+    flag = check_model_flags(data)
+    if flag and not (flag.status == "care" and overridden):
+        return True                       # a care or safety flag always counts, even if no skill was judged
+    return marks_from_judgement(data.get("judgement"), rubric_key, age_band) is not None
 
 
 def friendly_error(exc):
@@ -1264,16 +1265,6 @@ def personal_instruction():
 # ------------------------------------------------------------------
 # Marking helpers: safe scores, care notes, and the gentle results screen
 # ------------------------------------------------------------------
-def _score_int(value):
-    """Turn whatever the marker returned (3, 3.6, "3", "3/5", None) into a whole number, or 0."""
-    try:
-        if isinstance(value, str):
-            value = value.split("/")[0]
-        return int(round(float(value)))
-    except Exception:
-        return 0
-
-
 def _log_care(check, section):
     """Remember that a care message was shown, and alert the safeguarding adult.
     Only the category is saved or emailed, never the writing."""
@@ -1539,8 +1530,8 @@ def render_block_checklist(subgenre: str, age_band: str, target_blocks):
 from story_dice import clear_story_dice, current_dice, render_dice_bonus, render_story_dice, score_dice_bonus
 from lesson_hub import render_hub
 from question_bank import bank_questions, bank_record
-from vocabulary_vault import load_items, render_vocabulary_vault, render_guide_extras, render_arena_suggestions
-from vocab_coach import clean_vocab_coach, render_vocab_coach, vocab_coach_prompt
+from vocabulary_vault import load_items, render_vocabulary_vault, render_guide_extras
+from vocab_coach import clean_vocab_coach, enough_upgrades, local_coach, render_vocab_coach, vocab_coach_prompt
 try:
     from language_lessons import LEVELS as LANGUAGE_LEVELS
 except Exception as _la_exc:  # keep the rest of the app working if the file is missing
@@ -2140,9 +2131,9 @@ elif nav == NAV_ARENA:
                                 dice_words=[i["word"] for i in dice_items] if use_dice else None,
                             ),
                             "mark",
-                            temperature=0.3,
+                            temperature=0.0,   # the same piece should get the same marks
                             budget=150,
-                            valid=usable_marking,
+                            valid=lambda data: usable_marking(data, rubric_key, age_band, is_overridden("arena", writing_text)),
                         )
                         flag = check_model_flags(result)
                         if flag and not (flag.status == "care" and is_overridden("arena", writing_text)):
@@ -2151,18 +2142,15 @@ elif nav == NAV_ARENA:
                             _log_care(flag, "Marking Arena")
                         else:
                             clear_block("arena")
+                            marked_by = str(st.session_state.get("last_model_used", ""))
                             max_map = RUBRICS[rubric_key]["max"]
-                            raw_scores = result.get("scores") if isinstance(result.get("scores"), dict) else {}
-                            clamped = {
-                                k: max(0, min(max_map[k], _score_int(raw_scores.get(k, 0))))
-                                for k in ("Wc", "Wv", "Wg", "Ws", "Ww")
-                            }
-                            final_scores, cap_note = apply_word_count_rules(clamped, wc, age_band)
+                            judged = marks_from_judgement(result.get("judgement"), rubric_key, age_band)
+                            if judged is None:
+                                raise ValueError("The marker did not judge every skill.")
+                            final_scores, cap_note = apply_word_count_rules(judged, wc, age_band)
                             total_score = sum(final_scores.values())
-                            band_val = str(result.get("band", "")).strip().lower()
-                            if band_val not in ("top", "middle", "bottom", "below"):
-                                r = total_score / max(1, sum(max_map.values()))
-                                band_val = "top" if r >= 0.7 else "middle" if r >= 0.4 else "bottom" if r >= 0.2 else "below"
+                            r = total_score / max(1, sum(max_map.values()))
+                            band_val = "top" if r >= 0.7 else "middle" if r >= 0.4 else "bottom" if r >= 0.2 else "below"
                             result["band"] = band_val
                             result["scores"] = final_scores
                             result["total"] = total_score
@@ -2226,6 +2214,7 @@ elif nav == NAV_ARENA:
                                     "ww_score": final_scores["Ww"],
                                     "word_count": int(wc),
                                     "band": str(result.get("band", "") or ""),
+                                    "marked_by": marked_by,
                                     "feedback": summary_fb[:4000],
                                 },
                             )
@@ -2295,34 +2284,39 @@ elif nav == NAV_ARENA:
         if res.get("vocab_pending"):
             with st.spinner("Otis is picking words and phrases from your writing..."):
                 coach_text = st.session_state.get("vc_text") or writing_text
+                answers = []             # what each model found that really is in the writing
+
+                def enough(data):
+                    answers.append(clean_vocab_coach(data, coach_text, res.get("genre")))
+                    return enough_upgrades(data, coach_text, res.get("genre"))
+
                 try:
-                    coach_raw = own_helper("vocab_coach", otis_helper.coach, coach_text, content_level(age_band),
-                                           res.get("genre") or "", res.get("subgenre") or rubric_key) or call_json(
+                    coach_raw = call_json(
                         vocab_coach_prompt(
                             age_band, res.get("genre") or "", res.get("subgenre") or rubric_key, coach_text, personal_instruction()
                         ),
                         "vocab_coach",
-                        temperature=0.4,
-                        budget=40,
+                        temperature=0.2,
+                        budget=90,
+                        valid=enough,
                     )
-                    res["vocab_coach"] = clean_vocab_coach(coach_raw, coach_text)
+                    res["vocab_coach"] = clean_vocab_coach(coach_raw, coach_text, res.get("genre"))
                 except Exception as coach_exc:
-                    ilog(f"[otis] vocabulary coach failed, using the generic list: {coach_exc}")
-                    res.pop("vocab_coach", None)
+                    ilog(f"[otis] vocabulary coach found too little: {coach_exc}")
+                    best = max(answers, key=lambda a: len(a["upgrades"]), default={"upgrades": []})
+                    if not best["upgrades"]:     # no AI answer at all: Otis's own helper, then the plain word swaps
+                        own = own_helper("vocab_coach", otis_helper.coach, coach_text, content_level(age_band),
+                                         res.get("genre") or "", res.get("subgenre") or rubric_key)
+                        best = clean_vocab_coach(own, coach_text, res.get("genre"))
+                        best = {**best, "backup": True} if best["upgrades"] else local_coach(coach_text, res.get("genre"))
+                    res["vocab_coach"] = best
             res.pop("vocab_pending", None)
             st.session_state["last_marking"] = res
 
-        render_vocab_coach(
-            res,
-            genre=str(res.get("subgenre") or "").split("::")[0],
-            award_xp=award_xp,
-            fallback=lambda: render_arena_suggestions(
-                genre=str(res.get("subgenre") or "").split("::")[0],
-                age_band=age_band,
-                key_prefix="arena",
-                award_xp=award_xp,
-            ),
-        )
+        if render_vocab_coach(res, genre=str(res.get("subgenre") or "").split("::")[0], award_xp=award_xp):
+            res["vocab_pending"] = True
+            st.session_state["last_marking"] = res
+            st.rerun()
         render_score_reveal(res, rubric_key)
 
 # ==================================================================
