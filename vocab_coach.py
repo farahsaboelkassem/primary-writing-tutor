@@ -1,19 +1,15 @@
-"""Marking Arena: "Words and phrases to try next time", taken from the child's OWN writing.
+"""Marking Arena: "Make your own writing stronger". Every suggestion improves something the child really wrote.
 
-After a piece is marked, Otis reads it and picks out:
+After a piece is marked, Otis reads it again and picks out:
 
-  * 2 weak words the child actually used (nice, said, went, very ...) with stronger replacements that suit the
-    genre, a child-friendly meaning, and an example using THEIR sentence;
-  * 2 phrases that would raise the piece: either a better way to say something they already wrote, or a
-    transition, linking phrase, adverbial or other point-scoring phrase that fits a particular place in their
-    writing. Each one points to where it could go and shows an example built from THEIR content.
+  * weak, vague or repeated words, with stronger ones;
+  * plain phrases, with a better way to say the same thing;
+  * places where two sentences or ideas need a better link (a transition or linking word);
+  * in non-fiction, everyday words that could be a technical term for the topic.
 
-It is a small, separate request so the main marking answer stays short. Everything the AI returns is checked in
-code before a child sees it: a weak word must really appear in the writing, a suggested phrase must not already be
-there, and lengths and counts are limited.
-
-If the AI request fails or returns too little, ensure_coach() fills the gaps from the child's own text with
-a built-in word list and a set of linking phrases, so the screen NEVER falls back to a generic list.
+Nothing general is ever shown. Each suggestion must name the child's own sentence, and the code checks that the words
+and the sentence really are in the writing. If a model's answer has too few that pass, call_json asks the next model.
+If no model can answer, local_coach() swaps weak words found in the writing, and the child can ask Otis again.
 """
 import html
 import re
@@ -22,44 +18,74 @@ import streamlit as st
 
 from stages import content_level
 
-MAX_WORDS = 2
-MAX_PHRASES = 2
+KINDS = ("word", "phrase", "link", "term")
+TITLES = {
+    "word": "#### 💪 Swap a weak word",
+    "phrase": "#### ✨ Say it in a stronger way",
+    "link": "#### 🔗 Link your ideas",
+    "term": "#### 🔬 Use a technical word",
+}
+
+
+def is_non_fiction(genre):
+    return str(genre or "").strip().lower().startswith("non")
+
+
+def _limits(genre):
+    """How many of each kind to show."""
+    if is_non_fiction(genre):
+        return {"word": 2, "phrase": 2, "link": 2, "term": 3}
+    return {"word": 3, "phrase": 2, "link": 2, "term": 0}
 
 
 def vocab_coach_prompt(age_band, genre, subgenre, text, personal_instruction=""):
     stage, level = {
         "lower": ("Grades 1 to 2 (ages 5 to 7)",
-                  "Use simple, familiar replacement words a 6-year-old can read, learn and use."),
+                  "Use simple replacement words a 6-year-old can read, learn and use."),
         "middle": ("Grades 3 to 4 (ages 7 to 9)",
                    "Use clear, interesting replacement words an 8-year-old can learn and use."),
         "upper": ("Grades 5 to 6 (ages 9 to 11)",
                   "Use ambitious but age-appropriate words a 10-year-old can learn and use."),
     }[content_level(age_band)]
+    limits = _limits(genre)
     parts = [
         f"You are Otis, a warm, encouraging writing coach for {stage} students. Read this piece of {genre} writing "
-        f"({subgenre}) and help the student upgrade their VOCABULARY and PHRASING. {level} Use British spelling.",
+        f"({subgenre}) and improve the student's OWN words. {level} Use British spelling.",
         "",
-        "TASK 1 - weak_words: find EXACTLY 2 weak, vague, simple or repeated words the student really used (for example "
-        "nice, good, big, said, went, got, very, a lot, thing, then). Copy each one EXACTLY as written in the text. For each, "
-        "give 2 or 3 stronger replacements that suit this genre and this sentence, a child-friendly meaning of the best "
-        "replacement (under 12 words), and ONE example that is the student's own sentence rewritten with the better word.",
+        "THE MOST IMPORTANT RULE: every suggestion must improve a sentence that is in the student's writing. Read the piece "
+        "sentence by sentence and find the weakest places first. Never give general words or phrases that could go in "
+        "anyone's writing. Keep the student's meaning, and never add facts that are not true.",
         "",
-        "TASK 2 - phrases: suggest EXACTLY 2 phrases that would raise this piece. Make them different kinds. Choose from: "
-        "a transition or linking phrase between two of their sentences or paragraphs (for example 'As a result,', "
-        "'Meanwhile,', 'In addition,'), an adverbial or sentence opener (time, place or manner), a stronger connective, "
-        "or another point-scoring phrase typical of this genre. Where the student already wrote a plain phrase that could "
-        "be improved, set 'wrote' to those exact words and give the better phrase; otherwise leave 'wrote' empty. The new "
-        "phrase must NOT already be in the text. For each give: 'where' (a short pointer to a place in THEIR writing, "
-        "quoting a few of their words, e.g. 'before your sentence \"The dog ran\"'), and an 'example' that is the student's "
-        "own sentence rewritten with the phrase.",
+        "Find these, choosing different sentences where you can:",
+        f"- kind 'word' ({limits['word']} of them): a weak, vague or repeated word the student used. Give 2 or 3 stronger words "
+        "that fit that exact sentence.",
+        f"- kind 'phrase' ({limits['phrase']} of them): a plain or clumsy group of 2 to 8 words the student wrote. Give 1 or 2 "
+        "better ways to say the same thing.",
+        f"- kind 'link' ({limits['link']} of them): a place where ideas are not joined well, or a weak or repeated linking word such "
+        "as and, then, so or but. Give 1 or 2 transitions or linking words that show the TRUE connection with the sentence "
+        "before (adding, contrast, cause, time, example). If you replace a linking word, put it in 'wrote'; if nothing is "
+        "there yet, leave 'wrote' empty.",
+    ]
+    if limits["term"]:
+        parts.append(
+            f"- kind 'term' ({limits['term']} of them): everyday words in the student's sentence that a book about this topic would "
+            "replace with a technical or subject word. Give the correct technical term for THIS topic. It must be accurate "
+            "and must not already be in the writing."
+        )
+    parts += [
         "",
-        "Never invent words in weak_words that the student did not write. Be kind: choose things to upgrade, never criticise "
-        "the student. If the writing is very short, still give your best 2 and 2.",
+        "For each one give:",
+        "- 'sentence': the student's whole sentence, copied EXACTLY, with any mistakes left in;",
+        "- 'wrote': the exact words from that sentence to change;",
+        "- 'better': your replacements, best first;",
+        "- 'why': under 14 words a child understands: what the new word means, or how the link helps;",
+        "- 'example': the same sentence rewritten with your first replacement, changing nothing else except spelling mistakes.",
+        "If the writing does not have enough places to improve, give fewer. Be kind and never criticise the student.",
+        "",
         'Return ONLY JSON in this shape:\n'
-        '{"weak_words": [{"wrote": "<exact word from the text>", "better": ["<word>", "<word>"], '
-        '"meaning": "<child-friendly meaning>", "example": "<their sentence with the better word>"}],\n'
-        ' "phrases": [{"phrase": "<the phrase>", "wrote": "<exact plain phrase from the text, or empty>", '
-        '"where": "<where it could go>", "example": "<their sentence using the phrase>"}]}',
+        '{"upgrades": [{"kind": "<' + "|".join(k for k in KINDS if limits[k]) + '>", "sentence": "<their exact sentence>", '
+        '"wrote": "<their exact words>", "better": ["<best>", "<another>"], "why": "<short reason or meaning>", '
+        '"example": "<their sentence, improved>"}]}',
         "Inside text values use single quotes, never double quotes. No markdown.",
     ]
     if personal_instruction:
@@ -72,51 +98,84 @@ def _clip(value, limit):
     return " ".join(str(value or "").split())[:limit].strip()
 
 
+def _plain(text):
+    """For comparing: one line, lower case, straight quotes."""
+    text = str(text or "").replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    return " ".join(text.replace('"', "'").split()).lower()
+
+
 def _in_text(snippet, low):
-    return bool(snippet) and re.search(r"(?<![a-z])" + re.escape(snippet.lower()) + r"(?![a-z])", low) is not None
+    snippet = _plain(snippet).strip(" ,.;:!?")
+    return bool(snippet) and re.search(r"(?<![a-z])" + re.escape(snippet) + r"(?![a-z])", low) is not None
 
 
-def clean_vocab_coach(raw, writing_text):
-    """Check and tidy the AI's answer. Returns {"weak_words": [...], "phrases": [...]}, never raises."""
-    out = {"weak_words": [], "phrases": []}
-    if not isinstance(raw, dict):
-        return out
-    low = " ".join(str(writing_text or "").split()).lower()
+def _sentences(text):
+    """The child's sentences. Each line is split on its own, so a heading never joins the sentence under it."""
+    return [s.strip() for line in str(text or "").splitlines()
+            for s in re.split(r"(?<=[.!?])\s+", " ".join(line.split())) if s.strip()]
 
-    seen = set()
-    for w in (raw.get("weak_words") if isinstance(raw.get("weak_words"), list) else []):
-        if not isinstance(w, dict) or len(out["weak_words"]) >= MAX_WORDS:
+
+def _match_case(original, new):
+    return new.capitalize() if original[:1].isupper() else new
+
+
+def _swap(sentence, wrote, new):
+    """The sentence with `wrote` changed to `new`, or "" if it can't be done."""
+    def put(m):
+        return new[:1].upper() + new[1:] if m.group(0)[:1].isupper() else new
+    out, n = re.subn(r"(?<![A-Za-z])" + re.escape(wrote) + r"(?![A-Za-z])", put, sentence, count=1, flags=re.IGNORECASE)
+    return out if n else ""
+
+
+def clean_vocab_coach(raw, writing_text, genre=""):
+    """Keep only suggestions that really improve this child's writing. Returns {"upgrades": [...]}, never raises."""
+    rows = raw.get("upgrades") if isinstance(raw, dict) else None
+    limits, low = _limits(genre), _plain(writing_text)
+    own = _sentences(writing_text)
+    out, seen = [], set()
+    for row in (rows if isinstance(rows, list) else []):
+        if not isinstance(row, dict):
             continue
-        wrote = _clip(w.get("wrote"), 40)
-        better = w.get("better")
-        if isinstance(better, str):
-            better = [b for b in re.split(r"[,;/]", better)]
-        better = [_clip(b, 30) for b in (better or []) if isinstance(b, str)]
-        better = [b for b in dict.fromkeys(better) if b and b.lower() != wrote.lower()][:3]
-        if not wrote or wrote.lower() in seen or not better or not _in_text(wrote, low):
-            continue                      # must be a real word from the writing, with real alternatives
-        seen.add(wrote.lower())
-        out["weak_words"].append({
-            "wrote": wrote, "better": better, "meaning": _clip(w.get("meaning"), 90), "example": _clip(w.get("example"), 170),
-        })
-
-    for p in (raw.get("phrases") if isinstance(raw.get("phrases"), list) else []):
-        if not isinstance(p, dict) or len(out["phrases"]) >= MAX_PHRASES:
+        kind = str(row.get("kind") or "").strip().lower()
+        if kind not in KINDS or sum(u["kind"] == kind for u in out) >= limits[kind]:
             continue
-        phrase = _clip(p.get("phrase"), 60)
-        if not phrase or _in_text(phrase.rstrip(",.:;! "), low) or phrase.lower() in seen:
-            continue                      # must be new to this piece
-        wrote = _clip(p.get("wrote"), 60)
-        if wrote and not _in_text(wrote, low):
-            wrote = ""                    # only keep "instead of" when it really is in their writing
-        seen.add(phrase.lower())
-        out["phrases"].append({"phrase": phrase, "wrote": wrote, "where": _clip(p.get("where"), 110),
-                               "example": _clip(p.get("example"), 170)})
-    return out
+        given = _plain(row.get("sentence")).strip(" .!?'")
+        wrote = _clip(row.get("wrote"), 90).strip(" ,.;:!?")
+        if not given or given not in low:
+            continue                      # must point at a sentence in the writing
+        if wrote and not _in_text(wrote, given):
+            continue                      # must change words that are in that sentence
+        if not wrote and kind != "link":
+            continue
+        better = row.get("better")
+        better = re.split(r"[;/]", better) if isinstance(better, str) else better if isinstance(better, list) else []
+        better = [_clip(b, 90) for b in better if isinstance(b, str)]
+        better = [b for b in dict.fromkeys(better) if b and _plain(b).strip(" ,.") != _plain(wrote)]
+        if kind != "phrase":              # a word, link or term they already use is not a new idea
+            better = [b for b in better if not _in_text(b, low)]
+        key = (given, _plain(wrote))
+        if not better or key in seen:
+            continue
+        seen.add(key)
+        sentence = next((s for s in own if given in _plain(s)), _clip(row.get("sentence"), 300))
+        example = _clip(row.get("example"), 300)
+        if not _in_text(better[0], _plain(example)):
+            example = _swap(sentence, wrote, better[0]) if wrote and kind != "link" else ""   # a link can move in the sentence
+        out.append({"kind": kind, "wrote": wrote, "better": better[:3], "why": _clip(row.get("why"), 110),
+                    "sentence": _clip(sentence, 300), "example": example})
+    return {"upgrades": out}
+
+
+def enough_upgrades(raw, writing_text, genre=""):
+    """Is a model's answer good enough to show? If not, the next model is asked. A short piece needs fewer."""
+    need = 2 if len(str(writing_text or "").split()) < 40 else 4
+    good = clean_vocab_coach(raw, writing_text, genre)["upgrades"]
+    has_term = any(u["kind"] == "term" for u in good)
+    return len(good) >= need and (has_term or need == 2 or not is_non_fiction(genre))
 
 
 # ------------------------------------------------------------------
-# Built-in backup: still based on the child's own writing, no AI needed
+# Built-in backup: weak words found in the child's own writing, no AI needed
 # ------------------------------------------------------------------
 WEAK_WORDS = {
     "nice": ["delightful", "pleasant", "lovely"], "good": ["excellent", "splendid", "wonderful"],
@@ -143,110 +202,73 @@ WEAK_MEANINGS = {
     "scorching": "extremely hot", "exhausted": "completely worn out", "furious": "extremely angry", "object": "a particular thing",
     "belongings": "things that are yours", "magnificent": "very impressive", "deafening": "so loud it hurts your ears",
 }
-LINK_PHRASES = [
-    ("Suddenly,", "an adverbial that shows something sudden"), ("After a while,", "a time phrase that moves the story on"),
-    ("Meanwhile,", "a transition that links two things happening together"), ("As a result,", "a linking phrase that shows cause and effect"),
-    ("Eventually,", "a time phrase that shows a long wait"), ("However,", "a transition that shows a contrast"),
-    ("In addition,", "a linking phrase that adds a new point"), ("Soon afterwards,", "a time phrase that links two events"),
-]
+# Formal swaps that are safe in any report or explanation.
+NON_FICTION_WORDS = {
+    "babies": (["offspring"], "the young of an animal or person"),
+    "live in": (["inhabit"], "to live in a place"),
+    "lived in": (["inhabited"], "lived in a place"),
+    "a lot of": (["a large number of"], "a more formal way to say a lot of"),
+    "lots of": (["a large number of"], "a more formal way to say lots of"),
+}
 
 
-def _sentences(text):
-    return [s.strip() for s in re.split(r"(?<=[.!?])\s+", " ".join(str(text or "").split())) if s.strip()]
+def local_coach(writing_text, genre=""):
+    """Weak words found in the child's own writing (no AI). Links and technical terms need real understanding of the
+    piece, so they are never guessed here."""
+    words = {w: (b, WEAK_MEANINGS.get(b[0], "")) for w, b in WEAK_WORDS.items()}
+    if is_non_fiction(genre):
+        words = {**NON_FICTION_WORDS, **words}
+    out = []
+    for word, (better, why) in words.items():
+        sentence = next((s for s in _sentences(writing_text) if _in_text(word, _plain(s))), "")
+        if sentence and len(out) < 3:
+            out.append({"kind": "word", "wrote": word, "better": better[:3], "why": why,
+                        "sentence": _clip(sentence, 300), "example": _clip(_swap(sentence, word, better[0]), 300)})
+    return {"upgrades": out, "backup": True}
 
 
-def _match_case(original, new):
-    return new.capitalize() if original[:1].isupper() else new
-
-
-def local_coach(writing_text):
-    """Two weak words and two linking phrases found in the child's own writing (no AI)."""
-    sentences = _sentences(writing_text)
-    low = " ".join(str(writing_text or "").split()).lower()
-    out = {"weak_words": [], "phrases": []}
-
-    for word, better in WEAK_WORDS.items():
-        if len(out["weak_words"]) >= MAX_WORDS:
-            break
-        if not _in_text(word, low):
-            continue
-        sentence = next((s for s in sentences if _in_text(word, s.lower())), "")
-        example = ""
-        if sentence:
-            example = re.sub(r"(?<![A-Za-z])" + re.escape(word) + r"(?![A-Za-z])",
-                             lambda m: _match_case(m.group(0), better[0]), sentence, count=1, flags=re.IGNORECASE)
-        out["weak_words"].append({"wrote": word, "better": better[:3], "meaning": WEAK_MEANINGS.get(better[0], ""),
-                                  "example": _clip(example, 170)})
-
-    candidates = [s for s in sentences[1:] if not s[:1] in "\"'“‘" and not re.match(r"^\w+,", s)]
-    if candidates:
-        picks = [candidates[0]] + ([candidates[len(candidates) // 2]] if len(candidates) > 1 and len(candidates) // 2 else [])
-        free = [(p, why) for p, why in LINK_PHRASES if not _in_text(p.rstrip(",.:;! "), low)]
-        for sentence, (phrase, why) in zip(picks, free):
-            if len(out["phrases"]) >= MAX_PHRASES:
-                break
-            opener = " ".join(sentence.split()[:5])
-            out["phrases"].append({
-                "phrase": phrase, "wrote": "", "where": f"before your sentence starting \"{opener}\"",
-                "example": _clip(f"{phrase} {sentence[:1].lower()}{sentence[1:]}", 170),
-            })
-    return out
-
-
-def ensure_coach(coach, writing_text):
-    """Top up the AI's checked answer with the built-in backup so there are 2 words and 2 phrases when the text allows."""
-    coach = coach if isinstance(coach, dict) else {}
-    out = {"weak_words": list(coach.get("weak_words") or []), "phrases": list(coach.get("phrases") or [])}
-    if len(out["weak_words"]) >= MAX_WORDS and len(out["phrases"]) >= MAX_PHRASES:
-        return out
-    backup = local_coach(writing_text)
-    have_words = {w["wrote"].lower() for w in out["weak_words"]}
-    for w in backup["weak_words"]:
-        if len(out["weak_words"]) < MAX_WORDS and w["wrote"].lower() not in have_words:
-            out["weak_words"].append(w)
-    have_phrases = {p["phrase"].lower() for p in out["phrases"]}
-    for p in backup["phrases"]:
-        if len(out["phrases"]) < MAX_PHRASES and p["phrase"].lower() not in have_phrases:
-            out["phrases"].append(p)
-    return out
-
-
-def coach_rows(coach, genre):
-    """Rows for the Vault's word table: one for each upgrade and each phrase, ready to add to the child's list."""
+def coach_rows(coach, genre, kind):
+    """Rows for the Vault's word table, ready to add to the child's list."""
     rows = []
-    for w in coach.get("weak_words", []):
-        also = f" Also try: {', '.join(w['better'][1:])}." if len(w["better"]) > 1 else ""
-        meaning = f"Instead of '{w['wrote']}'." + (f" {w['meaning']}" if w["meaning"] else "") + also
-        rows.append({"type": "word", "text": w["better"][0], "meaning": meaning.strip(),
-                     "example": w["example"], "genre": genre})
-    for p in coach.get("phrases", []):
-        if p.get("wrote"):
-            meaning = f"A stronger way to say '{p['wrote']}'." + (f" Fits here: {p['where']}" if p.get("where") else "")
+    for u in coach.get("upgrades", []):
+        if u["kind"] != kind:
+            continue
+        if u["wrote"]:
+            meaning = f"You wrote '{u['wrote']}'."
         else:
-            meaning = f"Fits here: {p['where']}" if p.get("where") else "Fits this piece."
-        rows.append({"type": "phrase", "text": p["phrase"], "meaning": meaning,
-                     "example": p["example"], "genre": genre})
+            meaning = f"Use it to start or join this sentence: '{_clip(u['sentence'], 120)}'"
+        if u["why"]:
+            meaning += f" {u['why'][:1].upper()}{u['why'][1:].rstrip('.')}."
+        if len(u["better"]) > 1:
+            meaning += f" Also try: {', '.join(b.rstrip('.') for b in u['better'][1:])}."
+        rows.append({"type": "word" if " " not in u["better"][0] and kind in ("word", "term") else "phrase",
+                     "text": u["better"][0], "meaning": meaning, "example": u["example"], "genre": genre})
     return rows
 
 
-def render_vocab_coach(res, genre, award_xp=None, fallback=None, key_prefix="arena"):
-    """Show the personalised words and phrases. `fallback` draws the generic list only if there is no coach data at all."""
+def render_vocab_coach(res, genre, award_xp=None, key_prefix="arena"):
+    """Show the upgrades. Returns True if the child asked Otis to look again (offered when the AI could not answer)."""
     coach = res.get("vocab_coach")
-    if not isinstance(coach, dict):
-        if callable(fallback):
-            fallback()
-        return
-    rows = coach_rows(coach, genre)
-    st.markdown("### 🔑 Words and phrases to try next time")
-    if not rows:
+    if not isinstance(coach, dict) or not isinstance(coach.get("upgrades"), list):
+        return False                      # nothing yet, or a piece marked before this version
+    st.markdown("### 🔑 Make your own writing stronger")
+    if coach["upgrades"]:
+        st.caption("Otis found these places in your writing. Try them in your next draft, and tap ➕ to keep one in your word list.")
+    elif not coach.get("backup"):
         st.info("Your word choices were strong this time. Keep collecting new words in the Vocabulary Vault!")
-        return
-    st.caption("These come from your own writing. Tap ➕ to keep one in your word list.")
-    try:
-        from vocabulary_vault import render_suggestion_table
+    for kind in KINDS:
+        rows = coach_rows(coach, genre, kind)
+        if not rows:
+            continue
+        try:
+            from vocabulary_vault import render_suggestion_table
 
-        render_suggestion_table(rows, f"{key_prefix}_coach", award_xp)
-    except Exception as exc:               # an older vocabulary_vault.py without the table: plain list instead
-        print(f"[otis] vocab coach: table unavailable, using a plain list: {exc}")
-        for r in rows:
-            st.markdown(f"**{html.escape(r['text'])}** - {html.escape(r['meaning'])}  \n*{html.escape(r['example'])}*")
+            render_suggestion_table(rows, f"{key_prefix}_coach_{kind}", award_xp, title=TITLES[kind])
+        except Exception as exc:           # an older vocabulary_vault.py without the table: plain list instead
+            print(f"[otis] vocab coach: table unavailable, using a plain list: {exc}")
+            for r in rows:
+                st.markdown(f"**{html.escape(r['text'])}** - {html.escape(r['meaning'])}  \n*{html.escape(r['example'])}*")
+    if coach.get("backup"):
+        st.caption("Otis was too busy to look at every sentence just now.")
+        return st.button("🦉 Ask Otis to look again", key=f"{key_prefix}_coach_again")
+    return False
