@@ -2,12 +2,13 @@
 
 Keeps XP, progress, level selection and sentence checks in one place so every game behaves the same way.
 """
-import inspect
 import random
 import re
 from datetime import date
 
 import streamlit as st
+
+from stages import LEVEL_LABELS, content_level
 
 try:  # reuse the arena's daily cap so the new games can't bypass it
     import ink_quest
@@ -15,33 +16,23 @@ try:  # reuse the arena's daily cap so the new games can't bypass it
 except Exception:
     DAILY_GAME_XP = 100
 
-BAND_LABELS = ["Lower Primary", "Upper Primary"]
+BAND_LABELS = list(LEVEL_LABELS.values())
 
 
 # ---------------------------------------------------------------- level / band
 def band_from_age_band(age_band):
-    """Map the app's age_band value to 'lower' / 'upper'. Returns None if unknown.
-
-    >>> EDIT THIS if your age_band uses other values (e.g. "7-8", "Stage 3").
-    """
-    if age_band is None:
-        return None
-    s = str(age_band).strip().lower()
-    if "lower" in s:
-        return "lower"
-    if "upper" in s:
-        return "upper"
-    return None
+    """Map the student's stage to 'lower' / 'middle' / 'upper' (see stages.py). Returns None if unknown."""
+    return content_level(age_band) if age_band else None
 
 
 def pick_band(container, label, key, default="lower", age_band=None):
-    """Use the student's own level when the arena knows it; otherwise show the Lower/Upper picker."""
+    """Use the student's own level when the arena knows it; otherwise show the stage picker."""
     forced = band_from_age_band(age_band)
     if forced:
         return forced
     with container:
-        choice = st.radio(label, BAND_LABELS, index=0 if default == "lower" else 1, key=key)
-    return "lower" if "Lower" in choice else "upper"
+        choice = st.radio(label, BAND_LABELS, index=list(LEVEL_LABELS).index(default), key=key)
+    return content_level(choice)
 
 
 # ---------------------------------------------------------------- shuffling
@@ -218,6 +209,15 @@ def fetch_rows(table, limit=5000):
         return client.table(table_name).select("*").limit(row_limit).execute().data or []
 
     return _cached(table, limit)
+
+
+def embed_html(markup, height):
+    """Show a small HTML page inside the app. Newer Streamlit versions replace components.html with st.iframe."""
+    if hasattr(st, "iframe"):
+        st.iframe(markup, height=height)
+    else:
+        import streamlit.components.v1 as components
+        components.html(markup, height=height, scrolling=True)
 
 
 def html_component(name, page_html):

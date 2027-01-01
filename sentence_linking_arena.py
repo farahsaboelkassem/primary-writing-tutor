@@ -544,10 +544,10 @@ def render_sentence_linking_arena(
                         st.session_state["sl_feedback"] = None
                         st.rerun()
     except Exception as exc:
-        st.error(f"Sentence & Paragraph Gym error: {exc}")
-        st.exception(exc)
+        print(f"[otis] sentence gym: {type(exc).__name__}: {exc}")
+        st.error("The Gym can't load right now. Please try again in a moment.")
 
 
 if __name__ == "__main__":
-    st.set_page_config(page_title="Inkight - Sentence & Paragraph Gym", page_icon="🏋️", layout="centered")
+    st.set_page_config(page_title="The Writing Adventure - Sentence & Paragraph Gym", page_icon="🏋️", layout="centered")
     render_sentence_linking_arena()

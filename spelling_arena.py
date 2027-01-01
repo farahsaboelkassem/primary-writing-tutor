@@ -1,9 +1,12 @@
-import html
 import json
 import random
-import re
 import streamlit as st
-import streamlit.components.v1 as components
+
+from lesson_catalog import spelling_fits
+from stages import LEVEL_LABELS, content_level, levels_in
+
+import game_common as gc
+from session_store import drop_invalid_choice
 
 # ============================================================================
 # THEME: "The Honey Hive" atmosphere (same job as the other UNIVERSE_CSS scenes)
@@ -50,17 +53,17 @@ SPELLING_UNIVERSE_CSS = (
 _ARENA_CSS = """
 <style>
 /* Tabs (the app's global CSS does not style these) */
-[data-baseweb="tab-list"] { gap: .4rem; border-bottom: 2px solid var(--line); }
-button[data-baseweb="tab"] {
+:is([data-baseweb="tab-list"], [data-testid="stTabs"] [role="tablist"]) { gap: .4rem; border-bottom: 2px solid var(--line); }
+:is(button[data-baseweb="tab"], [data-testid="stTab"]) {
   border-radius: 14px 14px 0 0; padding: .55rem 1rem; background: transparent;
 }
-button[data-baseweb="tab"] p {
+:is(button[data-baseweb="tab"], [data-testid="stTab"]) p {
   font-family: 'Baloo 2', cursive !important; font-weight: 700; font-size: 1.05rem !important; color: var(--muted);
 }
-button[data-baseweb="tab"]:hover { background: var(--accent-soft); }
-button[data-baseweb="tab"][aria-selected="true"] { background: var(--accent-soft); }
-button[data-baseweb="tab"][aria-selected="true"] p { color: var(--accent-dark); }
-[data-baseweb="tab-highlight"] { background: var(--accent) !important; height: 4px !important; border-radius: 4px; }
+:is(button[data-baseweb="tab"], [data-testid="stTab"]):hover { background: var(--accent-soft); }
+:is(button[data-baseweb="tab"], [data-testid="stTab"])[aria-selected="true"] { background: var(--accent-soft); }
+:is(button[data-baseweb="tab"], [data-testid="stTab"])[aria-selected="true"] p { color: var(--accent-dark); }
+[data-baseweb="tab-highlight"], [data-testid="stTab"] .react-aria-SelectionIndicator { background: var(--accent) !important; height: 4px !important; border-radius: 4px; }
 [data-baseweb="tab-border"] { background: transparent !important; }
 
 /* Spelling answers are typed in the same handwriting face as the writing pad */
@@ -1354,15 +1357,16 @@ def fetch_spelling_lessons(_supabase, grade_band: str):
     if _supabase is not None:
         try:
             query = _supabase.table("spelling_lessons").select("*").order("sort_order")
-            if grade_band in ("lower", "upper"):
-                query = query.eq("grade_band", grade_band)
+            if grade_band in LEVEL_LABELS:
+                query = query.in_("grade_band", list(levels_in(grade_band)))
             res = query.execute()
             rows = res.data or []
         except Exception:
             rows = []
 
     if not rows:
-        rows = [l for l in FALLBACK_LESSONS if l.get("grade_band") == grade_band]
+        rows = [l for l in FALLBACK_LESSONS if l.get("grade_band") in levels_in(grade_band)]
+    rows = [l for l in rows if spelling_fits(l, grade_band)]
     return sorted(rows, key=lambda x: x.get("sort_order", 999))
 
 
@@ -1408,7 +1412,7 @@ def _list_media_folder(_supabase, folder: str) -> dict:
     try:
         items = _supabase.storage.from_(MEDIA_BUCKET).list(folder, {"limit": 1000}) or []
     except Exception as exc:
-        print(f"[inky] spelling media: could not list '{folder}': {exc}")
+        print(f"[otis] spelling media: could not list '{folder}': {exc}")
         return {}
     found = {}
     for item in items:
@@ -1428,7 +1432,7 @@ def _media_url(_supabase, folder: str, filename: str):
         signed = bucket.create_signed_url(path, 3600)
         return signed.get("signedURL") or signed.get("signedUrl")
     except Exception as exc:
-        print(f"[inky] spelling media: no link for '{path}': {exc}")
+        print(f"[otis] spelling media: no link for '{path}': {exc}")
         return None
 
 
@@ -1455,7 +1459,7 @@ def _find_media(supabase, folder: str, prefix: str, exts: tuple, num: int):
             try:
                 url = supabase.storage.from_(MEDIA_BUCKET).get_public_url(f"{folder}/{stem}{ext}")
             except Exception as exc:
-                print(f"[inky] spelling media: no public url for {folder}/{stem}{ext}: {exc}")
+                print(f"[otis] spelling media: no public url for {folder}/{stem}{ext}: {exc}")
                 return None
             if isinstance(url, str) and url.endswith("?"):
                 url = url[:-1]
@@ -1537,35 +1541,8 @@ def _render_lesson_media(supabase, lesson):
 # ----------------------------------------------------------------------------
 # Small helpers
 # ----------------------------------------------------------------------------
-def _md_inline(text) -> str:
-    """Escape text for HTML, then keep simple **bold**, *italic* and `code` from the lesson data."""
-    out = html.escape(str(text or ""), quote=False)
-    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
-    out = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", out)
-    out = re.sub(r"(?<!\*)\*([^ *\n]+)\*(?!\*)", r"<i>\1</i>", out)
-    return out
-
-
 def _html(markup: str):
     st.markdown(markup, unsafe_allow_html=True)
-
-
-def _banner(icon: str, title: str, sub: str):
-    _html(
-        f"""
-        <div class="uni-hero">
-          <div class="uni-hero-badge">{icon}</div>
-          <div>
-            <div class="uni-hero-title">{html.escape(title)}</div>
-            <div class="uni-hero-sub">{html.escape(sub)}</div>
-          </div>
-        </div>
-        """
-    )
-
-
-def _step_pill(text: str):
-    _html(f'<div class="step-pill">{html.escape(text)}</div>')
 
 
 def _stars(ratio: float) -> str:
@@ -1605,7 +1582,7 @@ def _award_spelling_xp(supabase, user_id: str, lesson, score: int, total: int, a
                 prev_best = int(res.data[0].get("best_score") or 0)
                 prev_done = bool(res.data[0].get("completed"))
         except Exception as exc:
-            print(f"[inky] spelling: could not read earlier progress: {exc}")
+            print(f"[otis] spelling: could not read earlier progress: {exc}")
         try:
             supabase.table("spelling_progress").upsert(
                 {
@@ -1618,7 +1595,7 @@ def _award_spelling_xp(supabase, user_id: str, lesson, score: int, total: int, a
                 on_conflict="user_id,lesson_id",
             ).execute()
         except Exception as exc:
-            print(f"[inky] spelling progress not synced: {exc}")
+            print(f"[otis] spelling progress not synced: {exc}")
             st.warning("Your progress is saved on this device for now. It will sync when you are connected.")
 
     xp = max(0, score - prev_best) * PRACTICE_XP
@@ -1643,12 +1620,13 @@ def render_phonogram_explorer(supabase, grade_band: str):
 
     phonograms = fetch_phonograms(supabase)
     if not phonograms:
-        st.info("Upload `phonograms_74_full.csv` into your Supabase `phonograms` table to load the full phonogram deck.")
+        st.info("The sound cards are being set up. Come back soon!")
+        print("[otis] spelling: the phonograms table is empty or could not be reached (fill it from phonograms_74_full.csv)")
         return
 
     filtered = [
         p for p in phonograms
-        if p.get("grade_band") in (grade_band, "both")
+        if p.get("grade_band") in (*levels_in(grade_band), "both")
     ]
 
     cols = st.columns(4)
@@ -1759,7 +1737,7 @@ def _speak_widget(word: str, lang: str):
       if ("speechSynthesis" in window) { speechSynthesis.getVoices(); }
     </script>
     """.replace("__WORD__", json.dumps(word)).replace("__LANG__", json.dumps(lang))
-    components.html(markup, height=96)
+    gc.embed_html(markup, height=96)
 
 
 def render_spelling_practice(supabase, lesson, user_id: str = None, award_xp=None, log_activity=None):
@@ -1899,13 +1877,12 @@ def render_lesson_and_practice(supabase, grade_band: str, user_id: str = None, a
 
     st.caption(f"Showing **{len(lessons)}** lessons in this track.")
 
-    lesson_map = {
-        f"Lesson {l['lesson_number']}: {l['title']} ({l['target_grade']})": l
-        for l in lessons
-    }
-    selected_label = st.selectbox("Choose a Spelling Rule Lesson:", list(lesson_map.keys()))
-    lesson = lesson_map[selected_label]
-    lesson_id = lesson["lesson_id"]
+    by_id = {l["lesson_id"]: l for l in lessons}
+    drop_invalid_choice("sp_lesson_pick", list(by_id))
+    lesson = by_id[st.selectbox(
+        "Choose a Spelling Rule Lesson:", list(by_id), key="sp_lesson_pick",
+        format_func=lambda i: f"Lesson {by_id[i]['lesson_number']}: {by_id[i]['title']} ({by_id[i]['target_grade']})",
+    )]
 
     with st.container(border=True):
         rules = _parse_json_field(lesson.get("rule_codes"), [])
@@ -1944,10 +1921,22 @@ def render_spelling_arena(supabase=None, user_id: str = None, **kwargs):
     st.title("🐝 Spelling & Phonics Arena")
     st.caption("Master the 74 phonograms and 30 spelling rules with Otis — no guessing, no random sight-word memorization!")
 
+    age = st.session_state.get("age_band")
+    if st.session_state.get("sp_stage") != age or st.session_state.get("sp_band") not in LEVEL_LABELS:
+        st.session_state["sp_stage"] = age
+        st.session_state["sp_band"] = content_level(age)  # starts on the student's stage
+    wanted = st.session_state.pop("sp_open", None)  # a lesson chosen from the to-do list or the next steps
+    if wanted:
+        for band in (content_level(age), *LEVEL_LABELS):
+            if any(l["lesson_id"] == wanted for l in fetch_spelling_lessons(supabase, band)):
+                st.session_state["sp_band"], st.session_state["sp_lesson_pick"] = band, wanted
+                break
     band_choice = st.radio(
         "Select Grade Level Track:",
-        options=["lower", "upper"],
-        format_func=lambda b: "Lower Primary (Grades 1–3: Foundations)" if b == "lower" else "Upper Primary (Grades 4–6: Multisyllable & Suffix Logic)",
+        options=list(LEVEL_LABELS),
+        key="sp_band",
+        format_func=lambda b: LEVEL_LABELS[b] + {"lower": ": Foundations", "middle": ": Building Up",
+                                                 "upper": ": Multisyllable & Suffix Logic"}[b],
         horizontal=True,
     )
 

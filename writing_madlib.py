@@ -49,10 +49,12 @@ from pathlib import Path
 
 import streamlit as st
 
+from stages import content_level
+
 try:  # same safety checks the guided Dojo uses
     from safeguarding import blocked_for, render_block, take_force
 except Exception as _exc:  # keep this mode usable if the module is unavailable
-    print(f"[inky] gaps: safeguarding not available: {_exc}")
+    print(f"[otis] gaps: safeguarding not available: {_exc}")
     blocked_for = render_block = take_force = None
 
 TABLE = "writing_madlibs"
@@ -132,8 +134,10 @@ GAPS_CSS = """
 # ------------------------------------------------------------------
 # Helpers (no Streamlit calls, easy to test)
 # ------------------------------------------------------------------
-def band_short(age_band):
-    return "Lower Primary" if str(age_band).startswith("Lower") else "Upper Primary"
+def bands_for(age_band):
+    """Which age_band markings in the writing_madlibs table suit this stage. Grades 3-4 see both."""
+    return {"lower": ("All", "Lower Primary"), "upper": ("All", "Upper Primary")}.get(
+        content_level(age_band), ("All", "Lower Primary", "Upper Primary"))
 
 
 def madlib_genre(subgenre):
@@ -320,7 +324,7 @@ def _rows_from_csv(genre):
         with open(SEED_CSV, newline="", encoding="utf-8") as fh:
             return [r for r in csv.DictReader(fh) if r.get("genre") == genre]
     except Exception as exc:
-        print(f"[inky] gaps: could not read {SEED_CSV.name}: {exc}")
+        print(f"[otis] gaps: could not read {SEED_CSV.name}: {exc}")
         return []
 
 
@@ -340,14 +344,14 @@ def load_madlibs(db, genre, age_band):
                 )
                 rows = res.data or []
             except Exception as exc:
-                print(f"[inky] gaps: Supabase query failed ({exc}); using the seed CSV")
+                print(f"[otis] gaps: Supabase query failed ({exc}); using the seed CSV")
         if not rows:
             rows = _rows_from_csv(genre)
         if not rows:
             return []
         cache[genre] = sorted(rows, key=lambda r: int(r.get("sort_order") or 0))
-    band = band_short(age_band)
-    return [r for r in cache[genre] if (r.get("age_band") or "All") in ("All", band)]
+    bands = bands_for(age_band)
+    return [r for r in cache[genre] if (r.get("age_band") or "All") in bands]
 
 
 # ------------------------------------------------------------------
@@ -362,7 +366,7 @@ def load_done(db, student_id):
                 res = db.table(PROGRESS_TABLE).select("genre,title").eq("student_id", str(student_id)).execute()
                 done = {f"{r['genre']}|{r['title']}" for r in (res.data or [])}
             except Exception as exc:
-                print(f"[inky] gaps: could not load progress ({exc})")
+                print(f"[otis] gaps: could not load progress ({exc})")
         st.session_state["madlib_done"] = done
         st.session_state["madlib_done_for"] = student_id
     return st.session_state["madlib_done"]
@@ -379,7 +383,7 @@ def mark_done(db, student_id, row):
             on_conflict="student_id,genre,title",
         ).execute()
     except Exception as exc:
-        print(f"[inky] gaps: could not save progress ({exc})")
+        print(f"[otis] gaps: could not save progress ({exc})")
 
 
 # ------------------------------------------------------------------

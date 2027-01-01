@@ -31,7 +31,8 @@ DEV_STUDENT = "dev-test-student"
 
 # What counts as "work in progress".
 KEEP_EXACT = (
-    "age_band", "nav_choice", "arena_text", "last_marking", "sp_band", "sp_lesson_pick", "todo_items", "book_local",
+    "age_band", "stage_confirmed", "nav_choice", "arena_text", "last_marking", "sp_band", "sp_lesson_pick", "todo_items", "book_local",
+    "xp_once", "marked_text_hashes",   # so once-a-day XP and 'already marked' checks survive a refresh
 )
 KEEP_PREFIXES = (
     "dojo_",         # Writing Dojo selections
@@ -75,7 +76,7 @@ def _disabled(flag):
 def _fail(flag, exc):
     """Log once, then stop trying so a missing table never slows the app down."""
     if not st.session_state.get(f"_store_off_{flag}"):
-        print(f"[inky] {flag} switched off for this visit: {exc}")
+        print(f"[otis] {flag} switched off for this visit: {exc}")
     st.session_state[f"_store_off_{flag}"] = True
 
 
@@ -119,7 +120,8 @@ def resume_session():
         if not prof.data:
             _set_token("")
             return None
-        profile = prof.data[0]
+        from auth_progress import public_profile  # imported here to avoid a circular import
+        profile = public_profile(prof.data[0])   # never keep PIN data in the session
         st.session_state["student_profile"] = profile
         st.session_state["_sess_for"] = student_id
         st.session_state["_sess_token"] = token

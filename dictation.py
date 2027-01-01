@@ -59,7 +59,7 @@ def _declare(page):
             if not os.path.isfile(target) or open(target, "rb").read() != data:
                 with open(target, "wb") as f:
                     f.write(data)
-            return components.declare_component("inky_dictation", path=folder)
+            return components.declare_component("otis_dictation", path=folder)
         except OSError:
             continue
     raise OSError("Could not prepare the dictation component folder.")
@@ -72,7 +72,7 @@ def _get_component():
         return _declare(_page_html())
     except Exception as exc:  # never stop the app because of the microphone button
         _LAST_ERROR = f"{type(exc).__name__}: {exc}"
-        print(f"[inky] dictation component unavailable: {_LAST_ERROR}")
+        print(f"[otis] dictation component unavailable: {_LAST_ERROR}")
         return None
 
 
@@ -149,7 +149,7 @@ def dictation_button(key, show_hint=True):
             stop_label="⏹️ Stop and add my words",
         )
     except Exception as exc:
-        print(f"[inky] dictation button failed: {exc}")
+        print(f"[otis] dictation button failed: {exc}")
         if show_hint:
             st.caption(f"Teacher note: the Talk to write button failed ({type(exc).__name__}: {exc}).")
         return ""

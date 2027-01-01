@@ -14,25 +14,17 @@ import time
 import traceback
 
 from openai import OpenAI
-from otis_mascot import render_otis_mascot
 from PIL import Image
 import streamlit as st
 
-try:
-    from fpdf import FPDF
-    FPDF_AVAILABLE = True
-except ImportError:
-    FPDF_AVAILABLE = False
+from stages import DEFAULT_BAND, content_level, normalise_band
 
 from writing_tutor import (
     AGE_BANDS,
-    BLOCK_ICONS,
     CATEGORY_COLORS,
     CATEGORY_ICONS,
     CATEGORY_LABELS,
     FICTION_STYLES,
-    GRAMMAR_TOPICS,
-    LANGUAGE_EXAMPLES,
     NON_FICTION_SUBGENRES,
     PERSUASIVE_LAYOUTS,
     RUBRICS,
@@ -40,24 +32,21 @@ from writing_tutor import (
     SKILL_TAB_INTRO,
     get_problem_prompt,
     STAGE6_CODES,
+    full_marks_words,
+    stretch_list,
     SUBGENRE_ICONS,
-    SUBGENRE_KEY,
     apply_word_count_rules,
-    block_ai_guide_prompt,
     block_extra_help_prompt,
     block_feedback_prompt,
-    canonical_subgenre,
     get_blocks,
     get_carousel_cards,
     get_checklist_items,
     get_step_blueprint_and_wagoll,
     piece_marking_prompt,
     quiz_prompt,
-    toolkit_prompt,
     transcription_messages,
     whole_prompt_idea_prompt,
     word_count,
-    worksheet_content_prompt,
 )
 
 # ------------------------------------------------------------------
@@ -87,8 +76,9 @@ from next_steps import build_next_steps, render_next_steps
 from spelling_arena import SPELLING_UNIVERSE_CSS, render_spelling_arena
 from landing_page import (
     HOME_UNIVERSE_CSS, NAV_ARENA, NAV_DOJO, NAV_GAMES, NAV_GRAMMAR, NAV_HOME, NAV_LANGUAGE, NAV_OPTIONS,
-    NAV_PROGRESS, NAV_READING, NAV_SPELLING, NAV_VAULT, apply_pending_nav, render_home,
+    NAV_PROGRESS, NAV_READING, NAV_SPELLING, NAV_VAULT, apply_pending_nav, go_to, render_home,
 )
+from otis_mascot import otis_face, otis_uri, render_otis_mascot
 from session_store import (
     autosave_state, drop_invalid_choice, end_session, ensure_session, restore_state, resume_session, save_button, saved_note,
 )
@@ -98,11 +88,13 @@ from safeguarding import (
 )
 from auth_progress import (
     render_auth_page,
-    render_profile_progress_tab,
+    TITLE_TIERS,
+    _parse_badges,
+    badge_label,
+    grant_badge,
     sign_out_student,
     get_student_dashboard_data,
     log_student_activity,
-    upsert_student_vocabulary,
     add_xp,
 )
 
@@ -128,7 +120,7 @@ def get_db():
         from auth_progress import get_supabase_client
         return get_supabase_client()
     except Exception as exc:
-        print(f"[inky] no database connection: {exc}")
+        print(f"[otis] no database connection: {exc}")
         return None
 
 
@@ -184,6 +176,7 @@ small, .stCaption, [data-testid="stCaptionContainer"] { color: var(--muted) !imp
 [data-testid="stToolbar"] {
   background: rgba(255,255,255,.92); border-radius: 999px; padding: 2px 8px;
   top: .55rem !important; right: 1rem !important; box-shadow: 0 2px 12px rgba(20,16,60,.22);
+  position: absolute !important; left: auto !important; width: auto !important; height: auto !important; min-height: 0 !important;
 }
 .block-container, [data-testid="stMainBlockContainer"] {
   width: min(1060px, calc(100% - 2.5rem)) !important; max-width: none !important;
@@ -242,7 +235,7 @@ small, .stCaption, [data-testid="stCaptionContainer"] { color: var(--muted) !imp
 .checklist-done-msg { background: #e3f7ec; color: #1f6b47; }
 .checklist-progress-msg { background: var(--accent-soft); color: var(--accent-dark); }
 .stAlert { border-radius: 16px !important; border-width: 1.5px !important; }
-/* Safety net for devices in dark mode: Streamlit paints alerts (st.info/warning/success/error, e.g. Inky's
+/* Safety net for devices in dark mode: Streamlit paints alerts (st.info/warning/success/error, e.g. Otis's
    feedback) with a dark background, but the app forces dark ink text, so the text vanished into a black box.
    Keep alerts light + readable. (The real fix is base = "light" in .streamlit/config.toml.) */
 @media (prefers-color-scheme: dark) {
@@ -297,12 +290,13 @@ hr { border-color: var(--line) !important; }
 /* ---------- Choice controls ---------- */
 [data-testid="stRadio"] > label, [data-testid="stCheckbox"] label, [data-testid="stSelectbox"] label { font-weight: 700 !important; font-size: 1.02rem !important; }
 [data-testid="stRadio"] [role="radiogroup"] { gap: .5rem !important; }
-[data-testid="stRadio"] [role="radio"] { background: #fff; border: 1.5px solid #e5e0f2; border-radius: 14px; padding: .42rem .8rem; transition: border-color .15s, background .15s; }
-[data-testid="stRadio"] [role="radio"]:hover { border-color: var(--accent-light); }
-[data-testid="stRadio"] [role="radio"][aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
-[data-testid="stRadio"] [role="radio"] p { font-size: 1rem !important; }
+[data-testid="stRadio"] :is([role="radio"], [data-testid="stRadioOption"]) { background: #fff; border: 1.5px solid #e5e0f2; border-radius: 14px; padding: .42rem .8rem; transition: border-color .15s, background .15s; }
+[data-testid="stRadio"] :is([role="radio"], [data-testid="stRadioOption"]):hover { border-color: var(--accent-light); }
+[data-testid="stRadio"] :is([role="radio"][aria-checked="true"], [data-testid="stRadioOption"][data-selected="true"]) { border-color: var(--accent); background: var(--accent-soft); }
+[data-testid="stRadio"] :is([role="radio"], [data-testid="stRadioOption"]) p { font-size: 1rem !important; }
 [data-testid="stCheckbox"] label { background: #faf9ff; border-radius: 12px; padding: .25rem .5rem; }
-[data-testid="stSelectbox"] [data-baseweb="select"] > div, [data-testid="stMultiSelect"] [data-baseweb="select"] > div {
+[data-testid="stSelectbox"] [data-baseweb="select"] > div, [data-testid="stMultiSelect"] [data-baseweb="select"] > div,
+[data-testid="stSelectbox"] .react-aria-ComboBox > [role="group"], [data-testid="stMultiSelect"] .react-aria-ComboBox > [role="group"] {
   border: 2px solid #e5e0f2 !important; border-radius: 14px !important; background: #fffefb !important; min-height: 46px;
 }
 [data-testid="stToggle"] label { font-family: 'Baloo 2', cursive !important; font-size: 1.05rem !important; font-weight: 700 !important; }
@@ -311,7 +305,7 @@ hr { border-color: var(--line) !important; }
 /* ---------- Floating sidebar (hover or focus to open) ---------- */
 [data-testid="stSidebar"] {
   position: fixed !important; top: 0 !important; left: 0 !important; height: 100vh !important;
-  width: 300px !important; min-width: 300px !important; max-width: 300px !important; z-index: 999990 !important;
+  width: 300px !important; min-width: 300px !important; max-width: 300px !important; z-index: 999991 !important;
   background: #fcfbff !important; border-right: 1px solid #e3e0f1 !important; border-radius: 0 24px 24px 0 !important;
   box-shadow: inset 6px 0 0 var(--accent), 14px 0 40px rgba(20,16,60,.24) !important;
   transform: translateX(calc(-100% + 16px)) !important;
@@ -327,14 +321,10 @@ hr { border-color: var(--line) !important; }
   box-shadow: 4px 4px 14px rgba(20,16,60,.26); cursor: pointer; transition: opacity .2s ease;
 }
 [data-testid="stSidebar"]:hover::after, [data-testid="stSidebar"]:focus-within::after { opacity: 0; pointer-events: none; }
-[data-testid="stSidebarCollapseButton"], [data-testid="collapsedControl"], [data-testid="stSidebarHeader"] { display: none !important; }
+[data-testid="stSidebarCollapseButton"], [data-testid="collapsedControl"], [data-testid="stExpandSidebarButton"], [data-testid="stSidebarHeader"] { display: none !important; }
 [data-testid="stSidebarUserContent"] { padding: 1.2rem 1.15rem 1.6rem 1.4rem !important; }
 [data-baseweb="popover"], [data-baseweb="menu"] { z-index: 999999 !important; }
 
-.sb-brand { display: flex; align-items: center; gap: .8rem; padding: .1rem 0 1rem; border-bottom: 1px solid var(--line); margin-bottom: .3rem; }
-.sb-brand img, .sb-brand svg { width: 54px; height: auto; flex: 0 0 auto; filter: drop-shadow(0 4px 6px rgba(55,48,100,.2)); }
-.sb-brand .sb-brand-name { font-family: 'Baloo 2', cursive; font-weight: 800; font-size: 1.12rem; line-height: 1.1; color: var(--ink); }
-.sb-brand .sb-brand-sub { font-size: .84rem; color: var(--muted); margin-top: .2rem; line-height: 1.3; }
 .sb-label { font-family: 'Baloo 2', cursive; font-weight: 700; font-size: .95rem; color: var(--muted); margin: 1.05rem 0 .35rem; }
 .sb-profile { display: flex; align-items: center; gap: .7rem; padding: .65rem .8rem; border-radius: 16px; background: var(--accent-soft); border: 1px solid var(--line); margin-bottom: .55rem; }
 .sb-profile .sb-avatar {
@@ -347,25 +337,29 @@ hr { border-color: var(--line) !important; }
 
 /* Navigation list (radio restyled) */
 [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] { gap: .25rem !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] [role="radio"] {
+[data-testid="stSidebar"] [data-testid="stRadio"] :is([role="radio"], [data-testid="stRadioOption"]) {
   width: 100%; margin: 0; padding: .6rem .8rem !important; background: transparent !important;
   border: 1px solid transparent !important; border-radius: 14px !important;
 }
-[data-testid="stSidebar"] [data-testid="stRadio"] [role="radio"] > div:first-child:not(:has(p)) { display: none !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] [role="radio"]:hover { background: var(--accent-soft) !important; }
-[data-testid="stSidebar"] [data-testid="stRadio"] [role="radio"][aria-checked="true"] {
+[data-testid="stSidebar"] [data-testid="stRadio"] :is([role="radio"], [data-testid="stRadioOption"]) > div:first-child:not(:has(p)) { display: none !important; }
+[data-testid="stSidebar"] [data-testid="stRadio"] :is([role="radio"], [data-testid="stRadioOption"]):hover { background: var(--accent-soft) !important; }
+[data-testid="stSidebar"] [data-testid="stRadio"] :is([role="radio"][aria-checked="true"], [data-testid="stRadioOption"][data-selected="true"]) {
   background: var(--accent-soft) !important; border-color: var(--accent) !important; box-shadow: inset 4px 0 0 var(--accent);
 }
-[data-testid="stSidebar"] [data-testid="stRadio"] [role="radio"] p { font-family: 'Baloo 2', cursive; font-weight: 700; font-size: 1.04rem !important; margin: 0; }
-[data-testid="stSidebar"] [data-testid="stRadio"] [role="radio"][aria-checked="true"] p { color: var(--accent-dark); }
+[data-testid="stSidebar"] [data-testid="stRadio"] :is([role="radio"], [data-testid="stRadioOption"]) p { font-family: 'Baloo 2', cursive; font-weight: 700; font-size: 1.04rem !important; margin: 0; }
+[data-testid="stSidebar"] [data-testid="stRadio"] :is([role="radio"][aria-checked="true"], [data-testid="stRadioOption"][data-selected="true"]) p { color: var(--accent-dark); }
 [data-testid="stSidebar"] label p { font-size: .92rem; font-weight: 700; }
 [data-testid="stSidebar"] .stTextInput input { min-height: 42px; font-size: .98rem !important; }
 [data-testid="stSidebar"] hr { margin: 1rem 0; }
 [data-testid="stSidebar"] .stButton > button { min-height: 42px; font-size: 1rem !important; box-shadow: 0 4px 0 var(--accent-dark), 0 7px 14px rgba(20,16,60,.12) !important; }
 
-/* ---------- Inky ---------- */
-.mascot-wrap { display: flex; justify-content: center; align-items: center; padding: .45rem 0; filter: drop-shadow(0 8px 9px rgba(55,48,100,.13)); }
-.mascot-wrap svg, .mascot-wrap img { max-width: 100%; height: auto; }
+/* The round dot: hidden in the menu, in the section colour everywhere else (newer Streamlit) */
+[data-testid="stSidebar"] [data-testid="stRadioOption"] > div > div:first-child:not(:has(p)) { display: none !important; }
+[data-testid="stRadioOption"][data-selected="true"] > div > div:first-child:not(:has(p)) { background: var(--accent) !important; border-color: var(--accent) !important; }
+[data-testid="stRadioOption"]:has(input:focus-visible) { outline: 3px solid #ff9b83 !important; outline-offset: 3px !important; }
+/* Tabs */
+[data-testid="stTab"][aria-selected="true"] p { color: var(--accent-dark) !important; }
+[data-testid="stTab"] .react-aria-SelectionIndicator { background: var(--accent) !important; }
 
 /* ---------- Accessibility and small screens ---------- */
 button:focus-visible, input:focus-visible, textarea:focus-visible, [role="radio"]:focus-visible { outline: 3px solid #ff9b83 !important; outline-offset: 3px !important; }
@@ -861,7 +855,7 @@ def _build_attempt_targets(models=None):
         requested = list(models or FREE_TEXT_MODELS)
         allowed = free_only(requested)
         for skipped in set(requested) - set(allowed):
-            print(f"[inky] refused to use non-free model: {skipped}")
+            print(f"[otis] refused to use non-free model: {skipped}")
         for m in allowed:
             targets.append({
                 "provider": "OpenRouter",
@@ -902,8 +896,8 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
     so a child is never left waiting through every model in turn."""
     targets = _build_attempt_targets(models=models)
     if not targets:
-        print("[inky] no API keys configured (checked GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY)")
-        raise RuntimeError("Inky can't reach its helper right now. Please tell your teacher or parent.")
+        print("[otis] no API keys configured (checked GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY)")
+        raise RuntimeError("Otis can't reach its helper right now. Please tell your teacher or parent.")
 
     errors = []
     auth_failures = 0
@@ -940,11 +934,11 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
             continue
 
     if auth_failures == len(targets):
-        print("[inky] all configured providers rejected their API keys")
-        raise RuntimeError("Inky can't reach its helper right now. Please tell your teacher or parent.")
+        print("[otis] all configured providers rejected their API keys")
+        raise RuntimeError("Otis can't reach its helper right now. Please tell your teacher or parent.")
 
-    ilog("[inky] every configured provider/model failed: " + " || ".join(errors))
-    raise RuntimeError("Inky is very busy right now. Please try again in a moment.")
+    ilog("[otis] every configured provider/model failed: " + " || ".join(errors))
+    raise RuntimeError("Otis is very busy right now. Please try again in a moment.")
 
 
 def _fix_json_line(line):
@@ -1014,15 +1008,15 @@ def call_json(prompt_text, task_key, models=None, temperature=0.55, budget=None)
             return parse_json_block(raw)
         except (json.JSONDecodeError, ValueError) as exc:
             last_error = exc
-            ilog(f"[inky] unreadable JSON (attempt {attempt + 1}): {exc} | start of reply: {raw[:200]!r}")
-    raise RuntimeError("Inky got in a muddle. Please press the button again.") from last_error
+            ilog(f"[otis] unreadable JSON (attempt {attempt + 1}): {exc} | start of reply: {raw[:200]!r}")
+    raise RuntimeError("Otis got in a muddle. Please press the button again.") from last_error
 
 
 def friendly_error(exc):
     """What a child sees. The real error goes to the logs."""
-    print(f"[inky] error: {exc}")
+    print(f"[otis] error: {exc}")
     text = str(exc)
-    return text if text.startswith("Inky") else "Something went wrong. Please try again in a moment."
+    return text if text.startswith("Otis") else "Something went wrong. Please try again in a moment."
 
 
 MARKING_TIPS = [
@@ -1088,74 +1082,14 @@ def transcribe_handwriting(uploaded_files):
 
 
 # ------------------------------------------------------------------
-# Printable Worksheet HTML Builder
-# ------------------------------------------------------------------
-def build_worksheet_html(student_name, age_band, genre, subgenre, title, ws_data):
-    mission = ws_data.get("mission", "")
-    blocks = ws_data.get("blocks", [])
-    block_html = []
-    for idx, b in enumerate(blocks, 1):
-        phrases = " &nbsp;•&nbsp; ".join(b.get("phrases", []))
-        vocab_items = "".join(
-            f"<li><b>{v.get('word','')}</b>: {v.get('definition','')}</li>"
-            for v in b.get("vocab", [])
-        )
-        block_html.append(f"""
-        <div class="block">
-          <div class="block-head">Step {idx}: {b.get('label','')}</div>
-          <p class="prompt"><b>Your Goal:</b> {b.get('prompt','')}</p>
-          <div class="wagoll"><b>Model Example (WAGOLL):</b> {b.get('wagoll','')}</div>
-          <div class="helpers">
-            <div><b>Sentence Starters:</b> {phrases}</div>
-            <ul>{vocab_items}</ul>
-          </div>
-          <div class="lines">
-            <div></div><div></div><div></div><div></div><div></div>
-          </div>
-        </div>
-        """)
-    return f"""<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>{title} - Writing Worksheet</title>
-<style>
-  body {{ font-family: Arial, sans-serif; color: #1B3B3A; max-width: 780px; margin: 20px auto; padding: 0 18px; }}
-  .top {{ border: 2px solid #FF6F00; border-radius: 12px; padding: 14px 18px; background: #FFF9ED; }}
-  h1 {{ margin: 0 0 6px 0; color: #FF6F00; font-size: 22px; }}
-  .meta {{ font-size: 13px; margin-bottom: 6px; }}
-  .block {{ border: 1.5px solid #CFD8DC; border-radius: 10px; padding: 12px 14px; margin-top: 14px; page-break-inside: avoid; }}
-  .block-head {{ font-weight: bold; font-size: 16px; color: #1E3F3D; margin-bottom: 4px; }}
-  .prompt {{ margin: 4px 0; }}
-  .wagoll {{ background: #F1F8E9; border-left: 4px solid #66BB6A; padding: 6px 10px; font-size: 13px; margin: 6px 0; }}
-  .helpers {{ font-size: 12.5px; color: #37474F; }}
-  .helpers ul {{ margin: 4px 0 6px 18px; padding: 0; }}
-  .lines div {{ border-bottom: 1px solid #90A4AE; height: 26px; }}
-  @media print {{ body {{ margin: 0; }} }}
-</style>
-</head>
-<body>
-  <div class="top">
-    <h1>🦉 The Writing Adventure — {title}</h1>
-    <div class="meta"><b>Writer:</b> {student_name or '________________'} &nbsp;|&nbsp;
-    <b>Level:</b> {age_band} &nbsp;|&nbsp; <b>Genre:</b> {genre} ({subgenre}) &nbsp;|&nbsp;
-    <b>Date:</b> {datetime.now().strftime('%d %b %Y')}</div>
-    <div><b>Mission:</b> {mission}</div>
-  </div>
-  {''.join(block_html)}
-</body>
-</html>"""
-
-
-# ------------------------------------------------------------------
 # Session State Defaults & Gamification Helpers
 # ------------------------------------------------------------------
 def init_state():
     defaults = {
         "student_name": (st.session_state.get("student_profile") or {}).get("display_name", ""),
-        "age_band": AGE_BANDS[0],
+        "age_band": DEFAULT_BAND,
         "xp": 0,
-        "badges": ["🌱 First Steps"],
+        "badges": [],
         "local_history": [],
         "local_vocab": [
             {"word": "reluctant", "meaning": "unwilling and hesitant to do something",
@@ -1186,14 +1120,14 @@ def award_xp(points, badge=None):
     try:
         add_xp(points)  # save to the student's account, so the XP never restarts
     except Exception as exc:
-        print(f"[inky] could not save XP to the account: {exc}")
-    if badge and badge not in st.session_state["badges"]:
-        st.session_state["badges"].append(badge)
-    xp = st.session_state["xp"]
-    if xp >= 100 and "⭐ Rising Author" not in st.session_state["badges"]:
-        st.session_state["badges"].append("⭐ Rising Author")
-    if xp >= 250 and "🏆 Master Storyteller" not in st.session_state["badges"]:
-        st.session_state["badges"].append("🏆 Master Storyteller")
+        print(f"[otis] could not save XP to the account: {exc}")
+    if badge:
+        if badge not in st.session_state["badges"]:
+            st.session_state["badges"].append(badge)
+        try:
+            grant_badge(badge)  # save it to the student's account, so it is still there next time
+        except Exception as exc:
+            print(f"[otis] could not save the badge to the account: {exc}")
 
 
 def safe_log_activity(*args, **kwargs):
@@ -1202,37 +1136,29 @@ def safe_log_activity(*args, **kwargs):
     try:
         return log_student_activity(*args, **kwargs)
     except Exception as exc:
-        print(f"[inky] could not save activity: {exc}")
-        return False
-
-
-def safe_save_vocab(*args, **kwargs):
-    """Save a word to the student's private word list without ever breaking the page."""
-    try:
-        return upsert_student_vocabulary(*args, **kwargs)
-    except Exception as exc:
-        print(f"[inky] could not save word: {exc}")
+        print(f"[otis] could not save activity: {exc}")
         return False
 
 
 def level_info(xp):
-    levels = [
-        (0, "Apprentice Scribe"),
-        (60, "Word Explorer"),
-        (140, "Paragraph Builder"),
-        (250, "Story Crafter"),
-        (400, "Grand Wordsmith"),
-    ]
-    current_name = levels[0][1]
-    next_threshold = levels[1][0]
-    prev_threshold = 0
-    for idx, (thresh, name) in enumerate(levels):
-        if xp >= thresh:
-            current_name = name
-            prev_threshold = thresh
-            next_threshold = levels[idx + 1][0] if idx + 1 < len(levels) else thresh + 150
-    pct = min(100, int(((xp - prev_threshold) / max(1, next_threshold - prev_threshold)) * 100))
-    return current_name, pct, next_threshold
+    """(rank, % of the way to the next rank, XP needed for it or None at the top). Same ranks as the student's account."""
+    rank, floor, ceiling = TITLE_TIERS[0][1], 0, None
+    for threshold, title in TITLE_TIERS:
+        if xp >= threshold:
+            rank, floor = title, threshold
+        else:
+            ceiling = threshold
+            break
+    if ceiling is None:
+        return rank, 100, None
+    return rank, int((xp - floor) / (ceiling - floor) * 100), ceiling
+
+
+def badge_labels():
+    """Every badge to show: the ones saved in the account, then any earned this visit that could not be saved."""
+    account = [badge_label(b) for b in _parse_badges((st.session_state.get("student_profile") or {}).get("badges"))]
+    saved = {re.sub(r"^\W+", "", label) for label in account}
+    return account + [b for b in st.session_state["badges"] if re.sub(r"^\W+", "", b) not in saved]
 
 
 def personal_instruction():
@@ -1301,19 +1227,20 @@ def _bar_html(ratio, color):
 def render_marking_feedback(res, rubric_key, age_band):
     """Feedback first, then growth stars or bars. No marks are shown here."""
     max_map = RUBRICS[rubric_key]["max"]
-    lower = str(age_band).startswith("Lower")
+    age_band = res.get("age_band") or age_band  # show it the way it was marked, even if the stage changes later
+    lower = content_level(age_band) == "lower"
     cats = ("Wc", "Wv", "Wg", "Ws", "Ww")
     st.markdown("---")
-    st.markdown("### 💬 Inky's feedback")
+    st.markdown("### 💬 Otis's feedback")
     c1, c2, c3 = st.columns(3)
     with c1:
         st.success(f"**🌟 Two Stars (Strengths)**\n\n{res.get('strengths', '')}")
     with c2:
         st.info(f"**💡 Next Steps**\n\n{res.get('improvements', '')}")
     with c3:
-        st.warning(f"**✨ Inky's Wish**\n\n{res.get('wish', '')}")
+        st.warning(f"**✨ Otis's Wish**\n\n{res.get('wish', '')}")
     if res.get("cap_note"):
-        st.info("🌱 Next time, try writing a little more (61 words or more) so Inky can see all of your skills.")
+        st.info(f"🌱 Next time, try writing a little more ({full_marks_words(age_band)} words or more) so Otis can see all of your skills.")
 
     st.markdown("### 🌱 How your writing skills are growing")
     total_max = sum(max_map[c] for c in cats)
@@ -1348,15 +1275,19 @@ def render_marking_feedback(res, rubric_key, age_band):
             b.markdown(_bar_html(r, color), unsafe_allow_html=True)
             c.markdown(f"**{_level_label(r)}**")
 
-    with st.expander("🔎 Notes on each skill & Stage 6 stretch checklist"):
+    # Pieces marked before the three stages existed have no age_band and always used the Stage 6 list.
+    stretch_title, stretch_codes = (
+        stretch_list(age_band) if res.get("age_band") else ("Stage 6 Stretch Checklist", STAGE6_CODES)
+    )
+    with st.expander("🔎 Notes on each skill & stretch checklist"):
         comments = res.get("comments", {})
         for cat in cats:
             st.markdown(f"**{CATEGORY_ICONS[cat]} {CATEGORY_LABELS[cat]} ({cat}):** {comments.get(cat, '')}")
         audit = res.get("audit", {})
         if audit:
-            st.markdown("#### Stage 6 Stretch Checklist")
+            st.markdown(f"#### {stretch_title}")
             status_icon = {"met": "✅", "partial": "🟡", "not met": "⬜", "na": "➖"}
-            for cat, codes in STAGE6_CODES.items():
+            for cat, codes in stretch_codes.items():
                 lines = []
                 for code, meta in codes.items():
                     st_val = str(audit.get(code, "na")).lower()
@@ -1406,15 +1337,18 @@ def render_score_reveal(res, rubric_key):
 
 
 # ------------------------------------------------------------------
-# Inky Mascot Helper
+# Otis Mascot Helper
 # ------------------------------------------------------------------
-def render_inky_bubble(message, mood="🦉"):
+def render_otis_bubble(message, mood="🦉"):
+    """Otis's speech bubble. The message is plain text and may use **bold**. mood: an emoji to show instead of his face."""
+    message = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(str(message), quote=False))
+    face = otis_face("3.4rem") if mood == "🦉" else f'<div style="font-size:2.4rem;line-height:1;">{mood}</div>'
     st.markdown(
         f"""
         <div class="adventure-card" style="display:flex;align-items:center;gap:0.9rem;background:#FFFDF7;">
-            <div style="font-size:2.4rem;line-height:1;">{mood}</div>
+            {face}
             <div>
-                <div style="font-weight:700;color:#FF6F00;font-size:0.9rem;">Inky the Owl says:</div>
+                <div style="font-weight:700;color:#FF6F00;font-size:0.9rem;">Otis the Owl says:</div>
                 <div style="font-size:1.02rem;">{message}</div>
             </div>
         </div>
@@ -1516,13 +1450,13 @@ try:
     from language_lessons import LEVELS as LANGUAGE_LEVELS
 except Exception as _la_exc:  # keep the rest of the app working if the file is missing
     LANGUAGE_LEVELS = None
-    print(f"[inky] language lessons could not be loaded: {_la_exc}")
+    print(f"[otis] language lessons could not be loaded: {_la_exc}")
 
 try:
     from grammar_lessons import LEVELS as GRAMMAR_LEVELS
 except Exception as _gr_exc:
     GRAMMAR_LEVELS = None
-    print(f"[inky] grammar lessons could not be loaded: {_gr_exc}")
+    print(f"[otis] grammar lessons could not be loaded: {_gr_exc}")
 
 
 def render_language_arts():
@@ -1595,23 +1529,24 @@ with st.sidebar:
     if student_name != st.session_state["student_name"]:
         st.session_state["student_name"] = student_name
 
+    # Older accounts saved "Grades 1-3" or "Grades 4-6". Move them to the closest new stage, then ask once.
+    st.session_state["age_band"] = normalise_band(st.session_state["age_band"])
     age_band = st.selectbox(
         "Your School Stage",
         AGE_BANDS,
         index=AGE_BANDS.index(st.session_state["age_band"]),
+        on_change=lambda: st.session_state.update(stage_confirmed=True),
     )
     st.session_state["age_band"] = age_band
+    if not st.session_state.get("stage_confirmed"):
+        st.info(f"Are you in **{age_band}**? If not, pick your grades above.")
+        if st.button("✅ Yes, that's me", key="stage_confirm_btn", use_container_width=True):
+            st.session_state["stage_confirmed"] = True
+            st.rerun()
 
     xp_panel = st.empty()  # filled in at the very end of the page, so it always shows the latest XP
 
     st.markdown("---")
-    render_otis_mascot(
-        current_nav=st.session_state.get("nav_choice", NAV_OPTIONS[0]),
-        student_name=st.session_state.get("student_name", ""),
-        xp=int(st.session_state.get("xp", 0)),
-        last_marking=st.session_state.get("last_marking"),
-        nav_options=NAV_OPTIONS,
-    )    
     apply_pending_nav()
     drop_invalid_choice("nav_choice", NAV_OPTIONS)
     nav = st.radio("Choose Your Adventure", NAV_OPTIONS, key="nav_choice")
@@ -1622,16 +1557,24 @@ st.markdown(universe_css_for(nav), unsafe_allow_html=True)
 # Hero Header
 # ------------------------------------------------------------------
 st.markdown(
-    """
+    f"""
     <div class="hero-banner">
-        <div style="font-size:3rem;">🦉</div>
+        {otis_face("4.6rem")}
         <div>
             <h1>The Writing Adventure</h1>
-            <p>Build bold stories, sharpen facts, and earn stars with Inky your writing coach!</p>
+            <p>Build bold stories, sharpen facts, and earn stars with Otis your writing coach!</p>
         </div>
     </div>
     """,
     unsafe_allow_html=True,
+)
+
+# Otis waits in the lower right corner of the screen. Keep this out of the sidebar, or he slides away with the menu.
+render_otis_mascot(
+    nav, go_to,
+    student_name=st.session_state.get("student_name", ""),
+    xp=int(st.session_state.get("xp", 0)),
+    last_marking=st.session_state.get("last_marking"),
 )
 
 # ==================================================================
@@ -1645,12 +1588,13 @@ if nav == NAV_HOME:
             "xp": st.session_state.get("xp", 0),
             "level_info": level_info,
             "accent": accent_for,
+            "otis_img": otis_uri(140, face=True),
             "dashboard": get_student_dashboard_data,
         },
     )
 
-elif nav == "🥋 The Writing Dojo":
-    render_inky_bubble(
+elif nav == NAV_DOJO:
+    render_otis_bubble(
         "Pick a style, brainstorm a topic, and build your piece one step at a time. "
         "When you're happy, send the whole piece straight to the Marking Arena!"
     )
@@ -1748,7 +1692,7 @@ elif nav == "🥋 The Writing Dojo":
 
             whole_prompt_key = f"whole_prompt_{state_prefix}"
             if gen_prompt_btn:
-                with st.spinner("Inky is crafting your writing prompt..."):
+                with st.spinner("Otis is crafting your writing prompt..."):
                     try:
                         idea = call_json(
                             whole_prompt_idea_prompt(genre, subgenre, age_band, user_topic),
@@ -1922,14 +1866,14 @@ elif nav == "🥋 The Writing Dojo":
                         check_clicked = st.button(f"🦉 Check {step_label}", key=f"btn_fb_{step_slug}")
                     if check_clicked or force_check:
                         if word_count(part_text) < 4:
-                            st.warning("Write at least one sentence first so Inky can help!")
+                            st.warning("Write at least one sentence first so Otis can help!")
                         else:
                             blocked = blocked_for(dojo_key, part_text)
                             if blocked:
                                 st.session_state.pop(fb_key, None)
                                 _log_care(blocked, "Writing Dojo")
                             else:
-                                with st.spinner("Inky is reading your section..."):
+                                with st.spinner("Otis is reading your section..."):
                                     try:
                                         fb = call_openrouter(
                                             [{"role": "user", "content": block_feedback_prompt(
@@ -1941,8 +1885,8 @@ elif nav == "🥋 The Writing Dojo":
                                         st.session_state[fb_key] = fb
                                         award_xp(10, "🧱 Block Builder")
                                     except Exception as exc:
-                                        print(f"[inky] block feedback failed: {exc}")
-                                        st.error("Inky couldn't read that just now. Please try again in a moment.")
+                                        print(f"[otis] block feedback failed: {exc}")
+                                        st.error("Otis couldn't read that just now. Please try again in a moment.")
 
                     render_block(dojo_key)
                     if st.session_state.get(fb_key):
@@ -1963,8 +1907,8 @@ elif nav == "🥋 The Writing Dojo":
 # ==================================================================
 # VIEW 2: MARKING ARENA (Cambridge 25-Mark Rubric + OCR + Stage 6 Audit)
 # ==================================================================
-elif nav == "🏟️ Marking Arena":
-    render_inky_bubble(
+elif nav == NAV_ARENA:
+    render_otis_bubble(
         "Type, paste, or snap photos of your handwritten work! I'll tell you what is great, "
         "what to try next, and show you how your writing skills are growing."
     )
@@ -2014,8 +1958,8 @@ elif nav == "🏟️ Marking Arena":
                     award_xp(10)
                     st.success("Handwriting transcribed below! Check it and click Mark My Writing.")
                 except Exception as exc:
-                    print(f"[inky] transcription failed: {exc}")
-                    st.error("Inky couldn't read those photos. Try a clearer, well-lit photo.")
+                    print(f"[otis] transcription failed: {exc}")
+                    st.error("Otis couldn't read those photos. Try a clearer, well-lit photo.")
 
     spoken = dictation_button("arena")
     if spoken:
@@ -2024,15 +1968,15 @@ elif nav == "🏟️ Marking Arena":
         "Your Writing",
         value=st.session_state.get("arena_text", ""),
         height=240,
-        placeholder="Paste or type your story, report, letter, or essay here (aim for 61+ words so Inky can see all your skills)...",
+        placeholder=f"Paste or type your story, report, letter, or essay here (aim for {full_marks_words(age_band)}+ words so Otis can see all your skills)...",
     )
     st.session_state["arena_text"] = writing_text
 
     wc = word_count(writing_text)
-    if wc <= 60:
-        wc_hint = "✍️ Keep going! Pieces with 61 or more words let Inky see all of your skills."
+    if wc < full_marks_words(age_band):
+        wc_hint = f"✍️ Keep going! Pieces with {full_marks_words(age_band)} or more words let Otis see all of your skills."
     else:
-        wc_hint = "✅ Lovely length. Inky can see lots of your skills!"
+        wc_hint = "✅ Lovely length. Otis can see lots of your skills!"
     st.caption(f"Word count: **{wc} words**  •  {wc_hint}")
 
     force_mark = take_force("arena")
@@ -2051,7 +1995,7 @@ elif nav == "🏟️ Marking Arena":
                 _log_care(blocked, "Marking Arena")
             else:
                 marking_error = None
-                with st.status("🦉 Inky is reading your work carefully...", expanded=True) as marking_status:
+                with st.status("🦉 Otis is reading your work carefully...", expanded=True) as marking_status:
                     st.write("This can take up to a minute, so please keep this page open.")
                     st.caption(random.choice(MARKING_TIPS))
                     try:
@@ -2085,7 +2029,7 @@ elif nav == "🏟️ Marking Arena":
                                 k: max(0, min(max_map[k], _score_int(raw_scores.get(k, 0))))
                                 for k in ("Wc", "Wv", "Wg", "Ws", "Ww")
                             }
-                            final_scores, cap_note = apply_word_count_rules(clamped, wc)
+                            final_scores, cap_note = apply_word_count_rules(clamped, wc, age_band)
                             total_score = sum(final_scores.values())
                             band_val = str(result.get("band", "")).strip().lower()
                             if band_val not in ("top", "middle", "bottom", "below"):
@@ -2095,6 +2039,7 @@ elif nav == "🏟️ Marking Arena":
                             result["scores"] = final_scores
                             result["total"] = total_score
                             result["word_count"] = wc
+                            result["age_band"] = age_band
                             result["cap_note"] = cap_note
                             result["genre"] = arena_genre
                             result["subgenre"] = arena_subgenre or rubric_key
@@ -2135,7 +2080,7 @@ elif nav == "🏟️ Marking Arena":
                                 bonus = score_dice_bonus(result.get("dice_bonus"), dice_items, writing_text)
                                 result["dice_bonus"] = bonus
                                 if bonus["xp"]:
-                                    award_xp(bonus["xp"], "🎲 Word Wizard")
+                                    award_xp(bonus["xp"], "🎲 Story Dice Star")
                             else:
                                 result.pop("dice_bonus", None)
                             safe_log_activity(
@@ -2166,13 +2111,13 @@ elif nav == "🏟️ Marking Arena":
                             if book.get("saved") and book.get("best_prev") is not None and total_score > int(book["best_prev"]):
                                 award_xp(10, "📈 Rewriter")   # a new personal best on a piece written before
                     except Exception as exc:
-                        ilog(f"[inky] marking failed: {exc}\n{traceback.format_exc()}")
+                        ilog(f"[otis] marking failed: {exc}\n{traceback.format_exc()}")
                         marking_error = exc
-                        marking_status.update(label="Inky had trouble marking this one", state="error", expanded=False)
+                        marking_status.update(label="Otis had trouble marking this one", state="error", expanded=False)
                     else:
-                        marking_status.update(label="✅ Inky has finished reading your work!", state="complete", expanded=False)
+                        marking_status.update(label="✅ Otis has finished reading your work!", state="complete", expanded=False)
                 if marking_error is not None:
-                    st.error("Inky had trouble marking this one. Your writing is still in the box, so please try again in a moment.")
+                    st.error("Otis had trouble marking this one. Your writing is still in the box, so please try again in a moment.")
                     show_debug_error(marking_error)
 
     render_block("arena")
@@ -2186,7 +2131,7 @@ elif nav == "🏟️ Marking Arena":
         if "next_steps" in res:
             render_next_steps(res, profile["student_id"], get_db())
         elif st.button("🧭 Suggest my next steps", key="arena_next_steps_btn", use_container_width=True):
-            with st.spinner("Inky is choosing your next steps..."):
+            with st.spinner("Otis is choosing your next steps..."):
                 try:
                     cat_text, cat_index = catalog_for(age_band, get_db())
                     out = call_json(next_steps_prompt(res, cat_text, writing_text), "next_steps", temperature=0.3, budget=45)
@@ -2196,12 +2141,12 @@ elif nav == "🏟️ Marking Arena":
                     st.session_state["last_marking"] = res
                     st.rerun()
                 except Exception as exc:
-                    ilog(f"[inky] next steps failed: {exc}\n{traceback.format_exc()}")
-                    st.error("Inky couldn't pick next steps just now. Please try again in a moment.")
+                    ilog(f"[otis] next steps failed: {exc}\n{traceback.format_exc()}")
+                    st.error("Otis couldn't pick next steps just now. Please try again in a moment.")
                     show_debug_error(exc)
 
         if res.get("vocab_pending"):
-            with st.spinner("Inky is picking words and phrases from your writing..."):
+            with st.spinner("Otis is picking words and phrases from your writing..."):
                 coach_text = st.session_state.get("vc_text") or writing_text
                 try:
                     coach_raw = call_json(
@@ -2214,7 +2159,7 @@ elif nav == "🏟️ Marking Arena":
                     )
                     res["vocab_coach"] = clean_vocab_coach(coach_raw, coach_text)
                 except Exception as coach_exc:
-                    ilog(f"[inky] vocabulary coach failed, using the generic list: {coach_exc}")
+                    ilog(f"[otis] vocabulary coach failed, using the generic list: {coach_exc}")
                     res.pop("vocab_coach", None)
             res.pop("vocab_pending", None)
             st.session_state["last_marking"] = res
@@ -2235,14 +2180,14 @@ elif nav == "🏟️ Marking Arena":
 # ==================================================================
 # VIEW: READING
 # ==================================================================
-elif nav == "📖 Reading":
-    render_reading_section(bubble=render_inky_bubble)
+elif nav == NAV_READING:
+    render_reading_section(bubble=render_otis_bubble)
 
 # ==================================================================
 # VIEW 3: VOCABULARY & LANGUAGE
 # ==================================================================
-elif nav == "📚 Vocabulary Vault":
-    render_inky_bubble(
+elif nav == NAV_VAULT:
+    render_otis_bubble(
         "Welcome to the Vault! Browse word and phrase lists by genre, build your own lists, then test yourself."
     )
     render_vocabulary_vault({
@@ -2255,8 +2200,8 @@ elif nav == "📚 Vocabulary Vault":
 # ==================================================================
 # VIEW 4: GRAMMAR & PUNCTUATION
 # ==================================================================
-elif nav == "✏️ Grammar & Punctuation":
-    render_inky_bubble(
+elif nav == NAV_GRAMMAR:
+    render_otis_bubble(
         "Choose a topic, pick a lesson, then learn the rules and practise to earn XP!"
     )
     render_grammar()
@@ -2264,8 +2209,8 @@ elif nav == "✏️ Grammar & Punctuation":
 # ==================================================================
 # VIEW: LANGUAGE ARTS
 # ==================================================================
-elif nav == "🎭 Language Arts":
-    render_inky_bubble(
+elif nav == NAV_LANGUAGE:
+    render_otis_bubble(
         "Build your word power! Read a short lesson, then practise with quick questions to earn XP."
     )
     render_language_arts()
@@ -2276,7 +2221,7 @@ elif nav == "🎭 Language Arts":
 elif nav == NAV_GAMES:
     render_games_arena(
         get_db(), profile["student_id"], age_band,
-        bubble=render_inky_bubble, award_xp=award_xp, log_activity=safe_log_activity,
+        bubble=render_otis_bubble, award_xp=award_xp, log_activity=safe_log_activity,
     )
 
 elif nav == NAV_SPELLING:
@@ -2284,12 +2229,12 @@ elif nav == NAV_SPELLING:
         from auth_progress import get_supabase_client as _spelling_db
         spelling_db = _spelling_db()
     except Exception as exc:
-        print(f"[inky] spelling: no database connection: {exc}")
+        print(f"[otis] spelling: no database connection: {exc}")
         spelling_db = None
     render_spelling_arena(
         spelling_db,
         user_id=profile["student_id"],
-        bubble=render_inky_bubble,
+        bubble=render_otis_bubble,
         award_xp=award_xp,
         log_activity=safe_log_activity,
     )
@@ -2305,8 +2250,8 @@ elif "Sentence" in str(nav) or "Gym" in str(nav):
         ),
     )
 
-elif nav == "🏆 Progress & Badges":
-    from auth_progress import get_student_dashboard_data, compute_title, _parse_badges, refresh_student_profile
+elif nav == NAV_PROGRESS:
+    from auth_progress import compute_title, refresh_student_profile
 
     try:
         profile = refresh_student_profile() or profile
@@ -2315,10 +2260,10 @@ elif nav == "🏆 Progress & Badges":
         st.warning("Saved progress could not be loaded right now (no database connection).")
         data = {"activities": [], "marked_history": [], "quizzes": [], "lessons": [], "vocabulary": []}
     xp = int(profile.get("xp_points") or 0)
-    title = profile.get("current_title") or compute_title(xp)
+    title = compute_title(xp)
     badges = _parse_badges(profile.get("badges"))
 
-    render_inky_bubble(
+    render_otis_bubble(
         f"Look how far you've come, {profile['display_name']}! Your current rank is **{title}**, and every story, block check, lesson, and quiz adds XP."
     )
 
@@ -2334,7 +2279,7 @@ elif nav == "🏆 Progress & Badges":
     else:
         st.markdown(
             "".join(
-                f'<span class="badge-chip" style="font-size:1rem;" title="{b.get("description", "")}">{b.get("name", b)}</span>'
+                f'<span class="badge-chip" style="font-size:1rem;" title="{html.escape(str(b.get("description", "")) if isinstance(b, dict) else "")}">{html.escape(badge_label(b))}</span>'
                 for b in badges
             ),
             unsafe_allow_html=True,
@@ -2400,7 +2345,7 @@ elif nav == "🏆 Progress & Badges":
 
     st.markdown("### 📖 Saved & Practiced Vocabulary")
     if not data["vocabulary"]:
-        st.caption("No vocabulary saved yet. Practice words in Vocabulary & Language to add them here!")
+        st.caption("No vocabulary saved yet. Save words in the Vocabulary Vault to add them here!")
     else:
         for v in data["vocabulary"]:
             st.markdown(
@@ -2425,18 +2370,18 @@ with xp_panel.container():
     live_xp = int(st.session_state["xp"])
     lvl_name, pct, next_xp = level_info(live_xp)
     st.markdown("---")
-    st.markdown(f"**Title:** {(st.session_state.get('student_profile') or profile).get('current_title', 'Novice Scribbler')}")
     st.markdown(f"### ✨ {lvl_name}")
     st.markdown(
         f'<div class="xp-bar-wrap"><div class="xp-bar-fill" style="width:{pct}%;"></div></div>',
         unsafe_allow_html=True,
     )
-    st.caption(f"{live_xp} XP  •  Next rank at {next_xp} XP")
+    st.caption(f"{live_xp} XP  •  " + (f"Next rank at {next_xp} XP" if next_xp else "You have reached the top rank!"))
     st.markdown("### 🏅 Badges")
-    st.markdown(
-        "".join(f'<span class="badge-chip">{b}</span>' for b in st.session_state["badges"]),
-        unsafe_allow_html=True,
-    )
+    shown_badges = badge_labels()
+    if shown_badges:
+        st.markdown("".join(f'<span class="badge-chip">{html.escape(b)}</span>' for b in shown_badges), unsafe_allow_html=True)
+    else:
+        st.caption("Your first badge is waiting for you!")
 
 with st.sidebar:
     saved_note()

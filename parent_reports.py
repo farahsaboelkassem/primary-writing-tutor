@@ -39,7 +39,7 @@ def _send_now(db, recipient):
         report_delivery.send_report_to(db, recipient)
         st.session_state["_reports_msg"] = ("ok", f"A report was sent to {recipient['email']}.")
     except Exception as exc:
-        print(f"[inky] reports: could not send now: {exc}")
+        print(f"[otis] reports: could not send now: {exc}")
         st.session_state["_reports_msg"] = ("err", "The report could not be sent just now. Please try again later.")
 
 

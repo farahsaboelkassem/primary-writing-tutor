@@ -15,6 +15,10 @@ import re
 
 import streamlit as st
 
+from auth_progress import distinct_logged_titles, logged_before
+
+from stages import GRADES, content_level
+
 LEVEL_ICONS = {"lower": "🌱", "upper": "🌳"}
 
 
@@ -30,13 +34,12 @@ def stage_label(lesson):
 
 
 def fits_stage(lesson, band):
-    """Does the lesson suit this student? band is 'lower' (Stages 1-3), 'upper' (Stages 4-6) or None."""
+    """Does the lesson suit this student? band is 'lower' (Stages 1-2), 'middle' (3-4), 'upper' (5-6) or None."""
     lo, hi = stage_span(lesson)
-    if band == "lower":
-        return lo <= 3
-    if band == "upper":
-        return hi >= 4
-    return True
+    if band not in GRADES:
+        return True
+    first, last = GRADES[band]
+    return lo <= last and hi >= first
 
 
 def md(text):
@@ -108,7 +111,7 @@ def source_questions(c, lesson):
             if questions:
                 return questions
         except Exception as exc:
-            print(f"[inky] question source failed, using built-in questions: {exc}")
+            print(f"[otis] question source failed, using built-in questions: {exc}")
     return builtin_questions(lesson)
 
 
@@ -147,7 +150,7 @@ def level_picker(c):
     stage = c["stage"]() if callable(c.get("stage")) else ""
     if st.session_state.get(_k(c, "age_band")) != stage:  # start on the student's own level
         st.session_state[_k(c, "age_band")] = stage
-        st.session_state[_k(c, "level")] = "lower" if str(stage).lower().startswith("lower") else "upper"
+        st.session_state[_k(c, "level")] = "lower" if content_level(stage) == "lower" else "upper"
         _go(c, topic=None, lesson=None, run=None)
     st.session_state.setdefault(_k(c, "level"), "upper")
     current = st.session_state[_k(c, "level")]
@@ -315,20 +318,29 @@ def results(c, level_key, lesson, pool, run):
             if score / max(total, 1) > cur["best"] / max(cur["total"], 1):
                 cur["best"], cur["total"] = score, total
         done = st.session_state.setdefault(c["done_key"], [])
-        if lesson["id"] not in done:  # XP only the first time through each lesson
+        title = str(lesson.get("title") or lesson["id"])
+        new_here = lesson["id"] not in done
+        if new_here:
             done.append(lesson["id"])
+        if new_here and not logged_before(c["section"], title, "quiz"):  # XP only the first time, even on a later visit
             gained = 10 + score * 2
             badge_name, badge_after = c.get("badge", (None, 0))
-            c["award_xp"](gained, badge_name if badge_name and len(done) >= badge_after else None)
+            finished = len(done)
+            if badge_name and finished < badge_after:
+                try:
+                    finished = max(finished, distinct_logged_titles(c["section"]) + 1)  # + 1: this one is logged just below
+                except Exception as exc:
+                    print(f"[otis] could not count finished lessons: {exc}")
+            c["award_xp"](gained, badge_name if badge_name and finished >= badge_after else None)
             if c.get("log"):
-                c["log"]("quiz", c["section"], str(lesson.get("title") or lesson["id"]),
+                c["log"]("quiz", c["section"], title,
                          score_or_grade=f"{score}/{total}", genre_or_skill=str(level_key), xp_earned=gained)
             run["xp_message"] = f"+{gained} XP for finishing this lesson for the first time!"
         if c.get("record_answers"):  # remember which questions were seen, so the next run is fresh
             try:
                 c["record_answers"](lesson, run["answers"])
             except Exception as exc:
-                print(f"[inky] could not record answers: {exc}")
+                print(f"[otis] could not record answers: {exc}")
 
     ratio = score / max(total, 1)
     st.progress(1.0, text="Practice complete")
@@ -406,8 +418,8 @@ def lesson_page(c, level_key, lesson, pool, topic=None):
 # Topic hub: topics -> subtopics -> lessons (no level split). Used by Grammar & Punctuation.
 # ------------------------------------------------------------------
 def _my_band(c):
-    stage = str(c["stage"]() if callable(c.get("stage")) else "").lower()
-    return "lower" if stage.startswith("lower") else "upper" if stage.startswith("upper") else None
+    stage = c["stage"]() if callable(c.get("stage")) else ""
+    return content_level(stage) if stage else None
 
 
 def _lesson_card(c, level_key, lesson, mine):

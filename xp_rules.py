@@ -41,5 +41,5 @@ def cap_left(section, cap=None):
         from auth_progress import xp_logged_today
         return max(0, int(cap) - int(xp_logged_today(section)))
     except Exception as exc:
-        print(f"[inky] could not check today's XP for {section}: {exc}")
+        print(f"[otis] could not check today's XP for {section}: {exc}")
         return int(cap)

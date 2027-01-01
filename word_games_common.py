@@ -15,6 +15,8 @@ from pathlib import Path
 
 import streamlit as st
 
+from stages import levels_in
+
 import game_common as gc
 
 GAME_WORDS_TABLE = "game_words"
@@ -139,7 +141,7 @@ def choose_pool(prefix, student_id, age_band, min_len=3, max_len=22, alpha_only=
     elif source in EXTRA_SOURCES:
         pool = _load_extra(source)
     else:
-        pool = [w for w in _load_bank() if w["band"] in (band, "both")]
+        pool = [w for w in _load_bank() if w["band"] in (*levels_in(band), "both")]
 
     pool = [w for w in pool
             if min_len <= len(w["word"]) <= max_len and (not alpha_only or w["word"].isalpha())]

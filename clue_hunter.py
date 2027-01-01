@@ -4,6 +4,8 @@ import json
 import os
 import streamlit as st
 
+from stages import levels_in
+
 import game_common as gc
 
 # Built-in detective cases so the game runs immediately before CSV import
@@ -189,7 +191,7 @@ def load_clue_cases(grade_band: str = "lower", csv_path: str = "clue_hunter_batc
             res = (
                 supabase_client.table("clue_hunter")
                 .select("*")
-                .eq("grade_band", grade_band)
+                .in_("grade_band", list(levels_in(grade_band)))
                 .execute()
             )
             if res.data:
@@ -209,7 +211,7 @@ def load_clue_cases(grade_band: str = "lower", csv_path: str = "clue_hunter_batc
             with open(csv_path, mode="r", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
                 for row in reader:
-                    if row.get("grade_band", "").strip().lower() == grade_band.lower():
+                    if row.get("grade_band", "").strip().lower() in levels_in(grade_band):
                         row["sentences"] = _parse_json_list(row.get("sentences"))
                         row["inference_options"] = _parse_json_list(row.get("inference_options"))
                         row["correct_inference_idx"] = int(row.get("correct_inference_idx", 0))
@@ -221,7 +223,7 @@ def load_clue_cases(grade_band: str = "lower", csv_path: str = "clue_hunter_batc
             pass
 
     if not cases:
-        cases = [c for c in FALLBACK_CASES if c["grade_band"] == grade_band] or FALLBACK_CASES
+        cases = [c for c in FALLBACK_CASES if c["grade_band"] in levels_in(grade_band)] or FALLBACK_CASES
 
     return cases
 

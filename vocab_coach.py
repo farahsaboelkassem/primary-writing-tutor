@@ -1,6 +1,6 @@
 """Marking Arena: "Words and phrases to try next time", taken from the child's OWN writing.
 
-After a piece is marked, Inky reads it and picks out:
+After a piece is marked, Otis reads it and picks out:
 
   * 2 weak words the child actually used (nice, said, went, very ...) with stronger replacements that suit the
     genre, a child-friendly meaning, and an example using THEIR sentence;
@@ -20,17 +20,23 @@ import re
 
 import streamlit as st
 
+from stages import content_level
+
 MAX_WORDS = 2
 MAX_PHRASES = 2
 
 
 def vocab_coach_prompt(age_band, genre, subgenre, text, personal_instruction=""):
-    lower = str(age_band).startswith("Lower")
-    stage = "Lower Primary (ages 6 to 8, Grades 1 to 3)" if lower else "Upper Primary (ages 9 to 11, Grades 4 to 6)"
-    level = ("Use simple, familiar replacement words a 7-year-old can learn and use." if lower
-             else "Use ambitious but age-appropriate words a 10-year-old can learn and use.")
+    stage, level = {
+        "lower": ("Grades 1 to 2 (ages 5 to 7)",
+                  "Use simple, familiar replacement words a 6-year-old can read, learn and use."),
+        "middle": ("Grades 3 to 4 (ages 7 to 9)",
+                   "Use clear, interesting replacement words an 8-year-old can learn and use."),
+        "upper": ("Grades 5 to 6 (ages 9 to 11)",
+                  "Use ambitious but age-appropriate words a 10-year-old can learn and use."),
+    }[content_level(age_band)]
     parts = [
-        f"You are Inky, a warm, encouraging writing coach for {stage} students. Read this piece of {genre} writing "
+        f"You are Otis, a warm, encouraging writing coach for {stage} students. Read this piece of {genre} writing "
         f"({subgenre}) and help the student upgrade their VOCABULARY and PHRASING. {level} Use British spelling.",
         "",
         "TASK 1 - weak_words: find EXACTLY 2 weak, vague, simple or repeated words the student really used (for example "
@@ -241,6 +247,6 @@ def render_vocab_coach(res, genre, award_xp=None, fallback=None, key_prefix="are
 
         render_suggestion_table(rows, f"{key_prefix}_coach", award_xp)
     except Exception as exc:               # an older vocabulary_vault.py without the table: plain list instead
-        print(f"[inky] vocab coach: table unavailable, using a plain list: {exc}")
+        print(f"[otis] vocab coach: table unavailable, using a plain list: {exc}")
         for r in rows:
             st.markdown(f"**{html.escape(r['text'])}** - {html.escape(r['meaning'])}  \n*{html.escape(r['example'])}*")

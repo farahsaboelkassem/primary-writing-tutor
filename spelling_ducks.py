@@ -19,6 +19,8 @@ import json
 import tempfile
 from pathlib import Path
 
+from stages import levels_in
+
 HERE = Path(__file__).parent
 REQUIRED = ("category", "sentence", "answer", "wrong1", "wrong2")
 XP_PER_WORD = 2  # XP for each word spelled right for the first time in a session
@@ -88,7 +90,7 @@ def _validate(rows, level, first_row=1):
             continue
         seen.add(key)
         row_level = (r.get("level") or "all").lower()
-        if level and row_level not in ("all", level.lower()):
+        if level and row_level not in ("all", *levels_in(level)):
             continue
         r["level"] = row_level
         questions.append(r)
@@ -190,7 +192,6 @@ def render_spelling_ducks(csv_path=None, level=None,
                           seen_ids=None, rounds=10, height=680, show_problems=True,
                           award_xp=None, log_activity=None):
     import streamlit as st
-    import streamlit.components.v1 as components
     import game_common as gc
 
     gc.celebrate()
@@ -210,7 +211,7 @@ def render_spelling_ducks(csv_path=None, level=None,
         result = component(data=payload, height=height, key=f"spelling_ducks_{level or 'all'}", default=None)
     except Exception:  # if the two-way component can't start, the game still plays (just without XP)
         try:
-            components.html(build_html(questions, seen_ids, rounds), height=height, scrolling=False)
+            gc.embed_html(build_html(questions, seen_ids, rounds), height=height)
         except (FileNotFoundError, ImportError) as exc:
             st.error("Spelling Ducks can't start because its game page isn't set up yet.")
             st.caption(f"Teacher note: {exc}")

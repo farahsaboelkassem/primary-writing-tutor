@@ -4,20 +4,31 @@ from __future__ import annotations
 
 import re
 
+from stage_content import EARLY_CHECKLISTS, EARLY_FEATURES, EARLY_FICTION, MARKING
+from stages import AGE_BANDS, content_level  # the three school stages live in stages.py
+
 # ------------------------------------------------------------------
 # Age Bands, Rubrics & Marking Rules
 # ------------------------------------------------------------------
-AGE_BANDS = ("Upper Primary (Grades 4-6)", "Lower Primary (Grades 1-3)")
-
 AGE_BAND_GUIDANCE = {
-    "Upper Primary (Grades 4-6)": (
-        "Use Cambridge Checkpoint-style expectations. Expect full paragraphs, a "
+    "Grades 5-6": (
+        "The student is in Grades 5-6 (ages 9-11). Use Cambridge Checkpoint-style expectations. Expect full paragraphs, a "
         "range of punctuation, complex sentences, and figurative language."
     ),
-    "Lower Primary (Grades 1-3)": (
-        "Maintain academic standards scaled for ages 6-9 (Grades 1-3). "
-        "Expect shorter structures (approx. 3 simpler paragraphs or sentences) "
-        "and basic punctuation (capital letters, full stops). "
+    "Grades 3-4": (
+        "The student is in Grades 3-4 (ages 7-9). Expect a clear beginning, middle and end, usually in short "
+        "paragraphs, simple and compound sentences with some complex ones (because, when, if, although), and "
+        "mostly correct capital letters, full stops, commas in lists and speech marks. Some interesting word "
+        "choices are expected; rich figurative language is a bonus, not a requirement. Accept sensible spelling "
+        "attempts at harder words. Keep feedback in clear, friendly words this age can read alone. "
+        "Wishes must always be actionable writing tips, never drawing or other non-writing tasks."
+    ),
+    "Grades 1-2": (
+        "The student is in Grades 1-2 (ages 5-7) and is only just learning to write. "
+        "A few short sentences in order is a good piece; do not expect paragraphs, complex sentences or "
+        "figurative language. If a framework or checklist asks for more, use only its simplest parts. "
+        "Expect basic punctuation (capital letters, full stops). Write everything for the student in very short "
+        "sentences with easy words a 6-year-old can read, and avoid grammar terms. "
         "Be lenient with phonic spelling (reward phonetically plausible attempts) "
         "and minor grammar slips. "
         "CRITICAL: Never suggest drawing or non-writing tasks as a 'wish'. "
@@ -31,10 +42,34 @@ MARKER_NOTES = """NOTES TO MARKERS (apply strictly):
 2. Best-fit judgement: pick the band, then the mark within it.
 3. If SOME criteria in a band are met but not ALL, give the LOWER mark.
 4. Award 0 marks where the response fails the lowest band.
-5. Word-count rules (Cambridge Stage 5):
-   - <=20 words  -> 0 marks total
-   - 21-60 words -> max 7 marks total
-   - 61+ words   -> full 25-mark range"""
+"""
+
+
+def marking_rules(age_band):
+    """How this stage is marked: word-count limits, band descriptors and stretch list (see stage_content.py)."""
+    return MARKING[content_level(age_band)]
+
+
+def full_marks_words(age_band):
+    """The word count from which the full 25 marks are open."""
+    return marking_rules(age_band)["cap_words"] + 1
+
+
+def stretch_list(age_band):
+    """(title, {category: {code: {"text": ...}}}) for this stage's stretch checklist."""
+    rules = marking_rules(age_band)
+    return rules["stretch_title"], rules.get("stretch") or STAGE6_CODES
+
+
+def word_count_rule_text(age_band):
+    rules = marking_rules(age_band)
+    zero, cap = rules["zero_words"], rules["cap_words"]
+    return (
+        "5. Word-count rules for this stage:\n"
+        f"   - {zero} words or fewer -> 0 marks total\n"
+        f"   - {zero + 1}-{cap} words -> max 7 marks total\n"
+        f"   - {cap + 1}+ words -> full 25-mark range"
+    )
 
 RUBRICS = {
     "Fiction (Story)": {
@@ -2581,14 +2616,16 @@ def word_count(text):
     return len(re.findall(r"[A-Za-z0-9'’\-]+", text or ""))
 
 
-def apply_word_count_rules(scores: dict, wc: int):
-    """Apply Cambridge Stage 5 word-count caps deterministically."""
-    if wc <= 20:
+def apply_word_count_rules(scores: dict, wc: int, age_band="Grades 5-6"):
+    """Apply this stage's word-count caps deterministically (Grades 5-6 keep the Cambridge Stage 5 caps)."""
+    rules = marking_rules(age_band)
+    zero, cap = rules["zero_words"], rules["cap_words"]
+    if wc <= zero:
         return {k: 0 for k in scores}, (
             f"0 marks awarded: response is only {wc} words "
-            f"(Cambridge requires 21+ words to be marked)."
+            f"({age_band} writing needs {zero + 1}+ words to be marked)."
         )
-    if wc <= 60:
+    if wc <= cap:
         total = sum(scores.values())
         if total > 7:
             factor = 7 / total
@@ -2601,7 +2638,7 @@ def apply_word_count_rules(scores: dict, wc: int):
                     break
             return scaled, (
                 f"Total capped at 7/25: response is {wc} words "
-                f"(Cambridge 21-60-word rule)."
+                f"({age_band} {zero + 1}-{cap}-word rule)."
             )
     return scores, ""
 
@@ -2620,7 +2657,8 @@ def get_blocks(subgenre):
 
 
 def age_key_for_band(age_band):
-    return "lower" if str(age_band).startswith("Lower") else "upper"
+    """Which checklists and tips to use: "early" (Grades 1-2), "lower" (Grades 3-4) or "upper" (Grades 5-6)."""
+    return {"lower": "early", "middle": "lower", "upper": "upper"}[content_level(age_band)]
 
 
 def get_subsections(subgenre, block_name):
@@ -2629,6 +2667,11 @@ def get_subsections(subgenre, block_name):
 
 def get_features(subgenre, age_key):
     genre_key = canonical_subgenre(subgenre)
+    if age_key == "early":
+        early = EARLY_FEATURES.get(genre_key.split("::", 1)[0])
+        if early:
+            return early
+        age_key = "lower"
     if genre_key.startswith("Persuasive Writing::"):
         layout = genre_key.split("::", 1)[1]
         layout_tips = PERSUASIVE_LAYOUT_FEATURES.get(layout, {}).get(age_key, ())
@@ -2638,6 +2681,11 @@ def get_features(subgenre, age_key):
 
 def get_checklist(subgenre, age_key, block_name):
     genre_key = canonical_subgenre(subgenre)
+    if age_key == "early":
+        early = (EARLY_FICTION if genre_key in FICTION_GENRES else EARLY_CHECKLISTS.get(genre_key, {})).get(block_name)
+        if early:
+            return early
+        age_key = "lower"
     if genre_key in SKILL_FOCUS_GENRES:
         return SKILL_FOCUS_CHECKLISTS.get(genre_key, {}).get(age_key, {}).get(block_name, ())
     if genre_key in FICTION_GENRES:
@@ -2786,8 +2834,8 @@ def get_carousel_cards(subgenre: str, age_band: str) -> list[tuple[str, str]]:
 
     if genre_key in SKILL_FOCUS_GENRES:
         skill_cards: list[tuple[str, str]] = []
-        block_map = SKILL_FOCUS_CHECKLISTS.get(genre_key, {}).get(age_key, {})
-        for b_name, tips in block_map.items():
+        for b_name in SKILL_FOCUS_CHECKLISTS.get(genre_key, {}).get("lower", {}):
+            tips = get_checklist(subgenre, age_key, b_name)
             short_b = b_name.split(":", 1)[-1].strip()
             for tip in tips:
                 skill_cards.append((f"{short_b} Tip", simplify_genre_tip(tip)))
@@ -3820,7 +3868,7 @@ def get_step_blueprint_and_wagoll(subgenre, step_label, age_band):
             "upper": "Begin with a clear topic focus, support it with precise detail and varied sentence structures, and connect smoothly to the next section.",
         }
     explanation = f"{entry['blueprint']} *{entry['question']}*"
-    wagoll = entry.get(age_k, entry["lower"])
+    wagoll = entry.get(age_k, entry["lower"])  # Grades 1-2 and 3-4 share the shorter example
     return explanation, wagoll
 
 
@@ -3958,20 +4006,32 @@ def story_dice_bonus_prompt(words):
 
 def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_instruction="", lesson_catalog="", dice_words=None):
     rubric = RUBRICS[rubric_key]
+    rules = marking_rules(age_band)
+    own_bands = rules.get("bands")  # Grades 1-2 and 3-4 have their own descriptors; Grades 5-6 use the full rubric
+    stretch_title, stretch_codes = stretch_list(age_band)
+    if own_bands:
+        rubric_text = (
+            f"{rubric_key} writing, marked out of 25: Wc creation of texts (5), Wv vocabulary and language (3), "
+            "Wg grammar and punctuation (7), Ws structure (7), Ww spelling (3).\n"
+            f"Mark ONLY against what is expected in {age_band}. A piece that is excellent for this stage earns top-band "
+            "marks even if it is short and simple. Never take marks off for skills taught in later grades."
+        )
+    else:
+        rubric_text = rubric.get("text", "")
     parts = [
         "You are an experienced teacher marking a student's writing.",
         f"Student age band: {age_band}",
         f"Genre: {genre}",
         "",
-        rubric.get("text", ""),
+        rubric_text,
         "",
-        MARKER_NOTES,
+        MARKER_NOTES + word_count_rule_text(age_band),
         "",
-        "STAGE 5 BAND DESCRIPTORS:",
+        f"{rules['standard']} BAND DESCRIPTORS:",
     ]
 
     for band_name in ("top", "middle", "bottom"):
-        band = rubric.get("bands", {}).get(band_name)
+        band = (own_bands or rubric.get("bands", {})).get(band_name)
         if not band:
             continue
         parts.append(f"--- {band_name.upper()} BAND ---")
@@ -3981,8 +4041,8 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
             parts.append(f"{cat} {marker}: {band[cat]}")
         parts.append("")
 
-    parts.append("STAGE 6 SKILLS AUDIT (aspirational, one band above Stage 5):")
-    for cat, codes in STAGE6_CODES.items():
+    parts.append(f"{stretch_title.upper()} (aspirational, one step above this stage; it never changes the marks):")
+    for cat, codes in stretch_codes.items():
         parts.append(f"\n{cat}:")
         for code, meta in codes.items():
             star = " (stretch)" if meta.get("stretch") else ""
@@ -3990,10 +4050,10 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
 
     if wc is not None:
         parts.append(f"\nWORD COUNT: {wc} words.")
-        if wc <= 20:
-            parts.append("-> 20 words or fewer: score ALL categories as 0.")
-        elif wc <= 60:
-            parts.append("-> 21-60 words: total across all 5 categories must NOT exceed 7.")
+        if wc <= rules["zero_words"]:
+            parts.append(f"-> {rules['zero_words']} words or fewer: score ALL categories as 0.")
+        elif wc <= rules["cap_words"]:
+            parts.append(f"-> {rules['zero_words'] + 1}-{rules['cap_words']} words: total across all 5 categories must NOT exceed 7.")
         parts.append("")
 
     parts.append(AGE_BAND_GUIDANCE[age_band])
@@ -4043,7 +4103,7 @@ def piece_marking_prompt(age_band, genre, rubric_key, text, wc=None, personal_in
         '  "wellbeing_concern": <true only if the writer seems to describe something real and worrying happening to THEM, such as being hurt, feeling unsafe or wanting to harm themselves. Made-up drama, fantasy danger and fictional violence are NOT a concern>,\n'
         '  "scores": {"Wc": <0-5>, "Wv": <0-3>, "Wg": <0-7>, "Ws": <0-7>, "Ww": <0-3>},\n'
         '  "band": "<top|middle|bottom|below>",\n'
-        '  "audit": {"6Wc.01": "met|partial|not met|na", ...},\n'
+        '  "audit": {"' + next(iter(stretch_codes["Wc"])) + '": "met|partial|not met|na", ...},\n'
         '  "comments": {"Wc": "...", "Wv": "...", "Wg": "...", "Ws": "...", "Ww": "..."},\n'
         '  "strengths": "<2 sentences>",\n'
         '  "improvements": "<2 sentences>",\n'

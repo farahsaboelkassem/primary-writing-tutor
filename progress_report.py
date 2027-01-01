@@ -53,7 +53,7 @@ def _rows(db, table, student_col, student_id, columns="*", limit=None, order=Non
             q = q.limit(limit)
         return q.execute().data or []
     except Exception as exc:
-        print(f"[inky] report: could not read {table}: {exc}")
+        print(f"[otis] report: could not read {table}: {exc}")
         return []
 
 
@@ -77,7 +77,7 @@ def collect(db, student_id):
             r["lesson_id"]: r for r in (db.table("spelling_lessons").select("lesson_id,title,lesson_number").execute().data or [])
         }
     except Exception as exc:
-        print(f"[inky] report: could not read spelling lessons: {exc}")
+        print(f"[otis] report: could not read spelling lessons: {exc}")
     return {
         "profile": profile,
         "activities": _rows(db, "student_activity_log", "student_id", student_id, limit=500, order="created_at"),

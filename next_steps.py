@@ -46,7 +46,7 @@ def _step(lesson_id, info):
     return {
         "key": key, "nav": info["nav"], "icon": ICONS.get(word, "📘"),
         "title": f"Practise: {info['title']}" if lesson_id != "vault" else info["title"],
-        "why": "Chosen because of what Inky spotted in your writing.",
+        "why": "Chosen because of what Otis spotted in your writing.",
         "deep": deep, "match_title": info.get("match_title"), "section_word": word,
     }
 

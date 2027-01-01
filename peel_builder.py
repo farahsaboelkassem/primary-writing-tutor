@@ -15,6 +15,8 @@ import csv
 import json
 from pathlib import Path
 
+from stages import levels_in
+
 HERE = Path(__file__).parent
 NEED = ("point_text", "evidence_text", "explanation_text", "link_text")
 TABLE = "peel_paragraphs"
@@ -47,7 +49,7 @@ def _validate(raw_rows, level, first_row=1):
             continue
         seen.add(key)
         band = (r.get("grade_band") or "all").lower()
-        if level and band not in ("all", level.lower()):
+        if level and band not in ("all", *levels_in(level)):
             continue
         rows.append(r)
     return rows, problems
@@ -116,7 +118,6 @@ def _handle_result(result, award_xp):
 def render_peel_builder(csv_path=None, level=None, client=None, seen_ids=None, rounds=4, height=820,
                         show_problems=True, award_xp=None, log_activity=None):
     import streamlit as st
-    import streamlit.components.v1 as components
     import game_common as gc
 
     gc.celebrate()
@@ -138,7 +139,7 @@ def render_peel_builder(csv_path=None, level=None, client=None, seen_ids=None, r
         result = component(data=payload, height=height, key=f"peel_builder_{level or 'all'}", default=None)
     except Exception:  # if the two-way component can't start, the game still plays (just without XP)
         try:
-            components.html(build_html(rows, seen_ids, rounds), height=height, scrolling=True)
+            gc.embed_html(build_html(rows, seen_ids, rounds), height=height)
         except (FileNotFoundError, ImportError) as exc:
             st.error("PEEL Paragraph Builder can't start because its game page isn't set up yet.")
             st.caption(f"Teacher note: {exc}")

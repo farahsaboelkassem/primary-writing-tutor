@@ -9,6 +9,8 @@ import re
 import pandas as pd
 import streamlit as st
 
+from stages import content_level, levels_in
+
 TABLE = "story_dice_vocab"
 CSV_FALLBACK = "inkight_fiction_vocab_expanded.csv"
 PAGE_SIZE = 1000
@@ -89,11 +91,11 @@ def load_vocab_bank(_client=None, csv_path: str = CSV_FALLBACK) -> pd.DataFrame:
             if not df.empty:
                 return df
         except Exception as exc:
-            print(f"[inky] story dice: database read failed, using the CSV instead: {exc}")
+            print(f"[otis] story dice: database read failed, using the CSV instead: {exc}")
     try:
         return _clean(_load_from_csv(csv_path))
     except Exception as exc:
-        print(f"[inky] story dice: CSV read failed: {exc}")
+        print(f"[otis] story dice: CSV read failed: {exc}")
         return pd.DataFrame(columns=_REQUIRED)
 
 
@@ -101,7 +103,7 @@ def load_vocab_bank(_client=None, csv_path: str = CSV_FALLBACK) -> pd.DataFrame:
 # Rolling
 # ------------------------------------------------------------------
 def band_key(age_band: str) -> str:
-    return "lower" if "lower" in (age_band or "").lower() else "upper"
+    return content_level(age_band)
 
 
 def roll_dice(df: pd.DataFrame, genres, band: str, previous: dict | None = None) -> dict:
@@ -112,7 +114,7 @@ def roll_dice(df: pd.DataFrame, genres, band: str, previous: dict | None = None)
     roll = {}
     for cat in CATEGORIES:
         slot = pool[pool["category"] == cat]
-        banded = slot[slot["band"] == band]
+        banded = slot[slot["band"].isin(levels_in(band))]
         if not banded.empty:
             slot = banded
         if slot.empty:

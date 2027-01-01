@@ -9,10 +9,12 @@ actual lesson. Lesson ids are:
     sp:<lesson_id>             a spelling lesson (read from Supabase)
     vault                      vocabulary practice in the Vocabulary Vault
 """
+import re
 import time
 
 import streamlit as st
 
+from stages import GRADES, content_level, levels_in
 from landing_page import NAV_GRAMMAR, NAV_LANGUAGE, NAV_SPELLING, NAV_VAULT
 
 _INDEX = {}
@@ -44,6 +46,15 @@ def lesson_index():
     return _INDEX
 
 
+def spelling_fits(lesson, band):
+    """Grades 3-4 draws on both old tracks, so keep only the lessons whose target grades ("G2-G3") reach 3 or 4."""
+    if band != "middle":
+        return True
+    grades = [int(n) for n in re.findall(r"\d", str(lesson.get("target_grade") or ""))]
+    first, last = GRADES[band]
+    return not grades or (min(grades) <= last and max(grades) >= first)
+
+
 def spelling_lessons(db, band):
     """Spelling lessons for a track, cached for ten minutes."""
     key = f"_sp_catalog_{band}"
@@ -54,18 +65,19 @@ def spelling_lessons(db, band):
     if db is not None:
         try:
             rows = (
-                db.table("spelling_lessons").select("lesson_id,title,lesson_number,grade_band")
-                .eq("grade_band", band).order("sort_order").execute().data or []
+                db.table("spelling_lessons").select("lesson_id,title,lesson_number,grade_band,target_grade")
+                .in_("grade_band", list(levels_in(band))).order("sort_order").execute().data or []
             )
+            rows = [r for r in rows if spelling_fits(r, band)]
         except Exception as exc:
-            print(f"[inky] catalog: could not read spelling lessons: {exc}")
+            print(f"[otis] catalog: could not read spelling lessons: {exc}")
     st.session_state[key] = {"t": time.time(), "rows": rows}
     return rows
 
 
 def catalog_for(age_band, db=None):
     """Returns (text for the marking prompt, {id: info}) for this child's stage."""
-    band = "lower" if str(age_band).startswith("Lower") else "upper"
+    band = content_level(age_band)
     entries, lines = {}, []
     for lid, info in lesson_index().items():
         if info["level"] in (band, "all"):

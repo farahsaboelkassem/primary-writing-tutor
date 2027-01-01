@@ -17,6 +17,8 @@ import csv
 import json
 from pathlib import Path
 
+from stages import levels_in
+
 HERE = Path(__file__).parent
 SLOT_FIELDS = ("name", "good1", "plain")
 NEED = ["template"] + [f"slot{n}_{k}" for n in (1, 2, 3) for k in SLOT_FIELDS]
@@ -53,7 +55,7 @@ def _validate(raw_rows, level, first_row=1):
             continue
         seen.add(r["template"])
         row_level = (r.get("level") or "all").lower()
-        if level and row_level not in ("all", level.lower()):
+        if level and row_level not in ("all", *levels_in(level)):
             continue
         r["level"] = row_level
         rows.append(r)
@@ -125,7 +127,6 @@ def _handle_result(result, award_xp):
 def render_sentence_powerup(csv_path=None, level=None, seen_ids=None, rounds=6, height=760,
                             show_problems=True, award_xp=None, log_activity=None):
     import streamlit as st
-    import streamlit.components.v1 as components
     import game_common as gc
 
     gc.celebrate()
@@ -145,7 +146,7 @@ def render_sentence_powerup(csv_path=None, level=None, seen_ids=None, rounds=6, 
         result = component(data=payload, height=height, key=f"sentence_powerup_{level or 'all'}", default=None)
     except Exception:  # if the two-way component can't start, the game still plays (just without XP)
         try:
-            components.html(build_html(rows, seen_ids, rounds), height=height, scrolling=False)
+            gc.embed_html(build_html(rows, seen_ids, rounds), height=height)
         except (FileNotFoundError, ImportError) as exc:
             st.error("Power-Up Sentences can't start because its game page isn't set up yet.")
             st.caption(f"Teacher note: {exc}")

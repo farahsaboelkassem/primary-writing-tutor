@@ -31,6 +31,8 @@ from datetime import datetime, timezone
 
 import streamlit as st
 
+from stages import LEVEL_LABELS, content_level, levels_in
+
 import lesson_hub
 import xp_rules
 from vault_starter import starter_items
@@ -87,7 +89,7 @@ def _student_id():
 
 
 def _level_for(age_band):
-    return "lower" if str(age_band or "").lower().startswith("lower") else "upper"
+    return content_level(age_band)
 
 
 def _band(c):
@@ -96,7 +98,7 @@ def _band(c):
 
 
 def _for_level(items, level):
-    return [i for i in items if i["level"] in ("both", level)]
+    return [i for i in items if i["level"] in ("both", *levels_in(level))]
 
 
 def genre_label(genre):
@@ -151,7 +153,7 @@ def load_items():
         if items:
             return items
     except Exception as exc:
-        print(f"[inky] vault lists unavailable, using the starter lists: {exc}")
+        print(f"[otis] vault lists unavailable, using the starter lists: {exc}")
     return starter_items()
 
 
@@ -213,7 +215,7 @@ def load_mine(force=False):
                    .order("updated_at", desc=True).execute())
             mine = [m for m in (_mine_item(r) for r in (res.data or [])) if m["text"]]
         except Exception as exc:
-            print(f"[inky] could not load the student's list: {exc}")
+            print(f"[otis] could not load the student's list: {exc}")
     have = {m["text"].lower() for m in mine}
     for old in st.session_state.get("local_vocab", []) or []:  # words saved before the Vault existed
         word = str(old.get("word") or "").strip()
@@ -236,7 +238,7 @@ def _db_list_names():
                .order("created_at").execute())
         return [r["name"] for r in (res.data or []) if r.get("name")]
     except Exception as exc:
-        print(f"[inky] could not read the student's list names (has vault_lists_setup.sql been run?): {exc}")
+        print(f"[otis] could not read the student's list names (has vault_lists_setup.sql been run?): {exc}")
         return []
 
 
@@ -270,7 +272,7 @@ def create_list(name):
         try:
             _client().table("student_word_lists").insert({"student_id": sid, "name": clean}).execute()
         except Exception as exc:
-            print(f"[inky] could not save the new list name: {exc}")
+            print(f"[otis] could not save the new list name: {exc}")
     return clean, "created"
 
 
@@ -289,7 +291,7 @@ def rename_list(old, new):
             try:
                 _client().table(table).update({col: new}).eq("student_id", sid).eq(col, old).execute()
             except Exception as exc:
-                print(f"[inky] could not rename the list in {table}: {exc}")
+                print(f"[otis] could not rename the list in {table}: {exc}")
     st.session_state["vv_list_names"] = [new if n.lower() == old.lower() else n for n in st.session_state.get("vv_list_names", [])]
     for m in load_mine():
         if m["list"].lower() == old.lower():
@@ -308,7 +310,7 @@ def delete_list(name):
             try:
                 _client().table(table).delete().eq("student_id", sid).eq(col, name).execute()
             except Exception as exc:
-                print(f"[inky] could not delete the list from {table}: {exc}")
+                print(f"[otis] could not delete the list from {table}: {exc}")
     st.session_state["vv_list_names"] = [n for n in st.session_state.get("vv_list_names", []) if n.lower() != name.lower()]
     st.session_state["vv_mine"] = [m for m in load_mine() if m["list"].lower() != name.lower()]
     return True
@@ -323,7 +325,7 @@ def _save_rows(rows):
         return True
     except Exception as exc:
         st.session_state["vv_lists_saved_ok"] = False
-        print(f"[inky] saving with lists failed ({exc}); trying without lists")
+        print(f"[otis] saving with lists failed ({exc}); trying without lists")
     one_per_word = list({r["word_or_phrase"].lower(): r for r in rows}.values())  # old table: one row per word
     try:
         _client().table("student_vocabulary").upsert(
@@ -331,7 +333,7 @@ def _save_rows(rows):
             on_conflict="student_id,word_or_phrase").execute()
         return True
     except Exception as exc:
-        print(f"[inky] saving with the new columns failed ({exc}); trying the older columns")
+        print(f"[otis] saving with the new columns failed ({exc}); trying the older columns")
     try:
         old_cols = ("student_id", "word_or_phrase", "genre_or_category", "meaning_or_note",
                     "mastery_status", "times_practiced", "updated_at")
@@ -339,7 +341,7 @@ def _save_rows(rows):
                                                      on_conflict="student_id,word_or_phrase").execute()
         return True
     except Exception as exc:
-        print(f"[inky] could not save to the student's list: {exc}")
+        print(f"[otis] could not save to the student's list: {exc}")
         return False
 
 
@@ -387,12 +389,12 @@ def vault_remove(text, list_name=None):
                 query = query.eq("list_name", list_name)
             query.execute()
         except Exception as exc:
-            print(f"[inky] could not remove from the student's list: {exc}")
+            print(f"[otis] could not remove from the student's list: {exc}")
             if list_name and st.session_state.get("vv_lists_saved_ok") is False:  # the old one-list table
                 try:
                     _client().table("student_vocabulary").delete().eq("student_id", sid).eq("word_or_phrase", text).execute()
                 except Exception as exc2:
-                    print(f"[inky] could not remove (older table): {exc2}")
+                    print(f"[otis] could not remove (older table): {exc2}")
 
 
 def _add_to_lists(award_xp, item_type, text, meaning, genre, example, picked, new_name=""):
@@ -500,9 +502,9 @@ def _card_html(item, status=False):
     kind = "phrase" if item["type"] == "phrase" else "word"
     chips = ""
     if item["level"] == "lower":
-        chips += '<span class="vv-chip">Grades 1-3</span>'
+        chips += '<span class="vv-chip">Grades 1-4</span>'
     elif item["level"] == "upper":
-        chips += '<span class="vv-chip">Grades 4-6</span>'
+        chips += '<span class="vv-chip">Grades 3-6</span>'
     if status and item.get("status"):
         chips += f'<span class="vv-chip gold">{html.escape(item["status"])}</span>'
     example = f'<div class="vv-example">“{html.escape(item["example"])}”</div>' if item.get("example") else ""
@@ -648,7 +650,7 @@ def render_list_section(c, item_type):
         return
     entries = [i for i in shown_items if i["genre"] == view]
     st.markdown(f"#### {genre_label(view)} {plural}")
-    st.caption(f"Showing {plural} for {'Lower' if level == 'lower' else 'Upper'} Primary. Change your school stage in the sidebar to see the other level.")
+    st.caption(f"Showing {plural} for {LEVEL_LABELS[level]}. Change your school stage in the sidebar to see the others.")
     if not entries:
         st.info("Nothing here yet. Try another genre.")
     for item in entries:
@@ -865,7 +867,7 @@ def _setup_vault_quiz(c, level, universe):
     st.markdown(f"**{len(items)}** items to be quizzed on.")
 
     def launch():
-        qs = build_quiz(items, universe, QUIZ_SIZE, allow_typing=(level == "upper"))
+        qs = build_quiz(items, universe, QUIZ_SIZE, allow_typing=(level != "lower"))
         by_code = {q["code"]: next(i for i in items if i["code"] == q["item_code"]) for q in qs}
         label = f"Vault quiz: {'all genres' if genre == '*' else genre}"
         start_run(qs, label, "vault", by_code, again=launch)
@@ -919,7 +921,7 @@ def _setup_mine_quiz(c, level, universe):
 
     def launch():
         fresh = _mine_pool(types, scope)
-        qs = build_quiz(fresh, universe + fresh, QUIZ_SIZE, allow_typing=(level == "upper"), weakest_first=True)
+        qs = build_quiz(fresh, universe + fresh, QUIZ_SIZE, allow_typing=(level != "lower"), weakest_first=True)
         by_code = {q["code"]: next(i for i in fresh if i["code"] == q["item_code"]) for q in qs}
         start_run(qs, f"My lists quiz: {'all lists' if scope == '*' else scope}", "mine", by_code, again=launch)
 
@@ -938,12 +940,12 @@ def _setup_ai_quiz(c):
             with st.spinner("Preparing a fresh vocabulary challenge..."):
                 raw = c["ai_quiz"](focus, QUIZ_SIZE, history)
         except Exception as exc:
-            print(f"[inky] quiz could not be made: {exc}")
-            st.error("Inky couldn't make a quiz just now. Please try again in a moment.")
+            print(f"[otis] quiz could not be made: {exc}")
+            st.error("Otis couldn't make a quiz just now. Please try again in a moment.")
             return False
         questions = ai_to_questions(raw)
         if not questions:
-            st.error("Inky couldn't make a quiz this time. Please try again.")
+            st.error("Otis couldn't make a quiz this time. Please try again.")
             return False
         history.extend(str(q.get("word")) for q in (raw or []) if q.get("word"))
         start_run(questions, f"AI quiz: {focus}", "ai", {}, again=lambda: launch())

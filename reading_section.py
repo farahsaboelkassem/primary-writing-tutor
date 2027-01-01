@@ -5,6 +5,8 @@ import time
 
 import streamlit as st
 
+from stages import LEVEL_LABELS, content_level
+
 from reading_content import (
     GROUPS,
     LANGUAGE_SKILLS,
@@ -57,10 +59,7 @@ READING_UNIVERSE_CSS = """
 }
 """
 
-STAGE_MAP = {
-    "Lower Primary": "lower",
-    "Upper Primary": "upper",
-}
+STAGE_MAP = {label: level for level, label in LEVEL_LABELS.items()}
 PAPERS = {
     "Paper 1: Non-fiction": ["non-fiction"],
     "Paper 2: Fiction": ["fiction", "playscript"],
@@ -68,6 +67,11 @@ PAPERS = {
 }
 DIFFICULTY = {"Gentler": 1, "Balanced": 2, "Stretching": 3}
 VIEW_SKILL, VIEW_MOCK = "🎯 Skill Practice", "📝 Mock Exams"
+
+
+def _tips(skill, band):
+    """Skill tips are written at two levels; Grades 3-4 use the simpler ones."""
+    return skill["tips"]["upper" if band == "upper" else "lower"]
 
 
 def _slug(text):
@@ -208,9 +212,14 @@ def _feedback(q: dict, earned: int, verdict: str) -> None:
         st.error(f"❌ Not quite. Model answer: {model}")
 
 
-def _skill_tag(skill_id):
+def _code(skill, band):
+    """The curriculum codes for a skill, e.g. "3Ri.10 · 3Ri.12". Grades 3-4 use the lower list, like the tips."""
+    return skill["objs"]["upper" if band == "upper" else "lower"]
+
+
+def _skill_tag(skill_id, band):
     s = SKILL_BY_ID[skill_id]
-    return f"{s['icon']} {s['name'].split(':')[0]} ({s['code']})"
+    return f"{s['icon']} {s['name'].split(':')[0]} ({_code(s, band)})"
 
 
 def _render_breakdown(per_skill, band):
@@ -221,7 +230,7 @@ def _render_breakdown(per_skill, band):
         got, total, nums = per_skill[skill_id]
         pct = round(100 * got / total) if total else 0
         c1, c2, c3, c4 = st.columns([3.2, 1.6, 1.8, 1.6], vertical_alignment="center")
-        c1.markdown(f"**{_skill_tag(skill_id)}**  \n<span style='opacity:.7'>Questions {', '.join(map(str, nums))}</span>",
+        c1.markdown(f"**{_skill_tag(skill_id, band)}**  \n<span style='opacity:.7'>Questions {', '.join(map(str, nums))}</span>",
                     unsafe_allow_html=True)
         c2.markdown(f"{got} / {total}")
         c3.markdown(f"{'🟢' if pct >= 80 else '🟡' if pct >= 60 else '🔴'} {_level(pct)}")
@@ -263,7 +272,7 @@ def _run_quiz(blocks: list, prefix: str, state_prefix: str, button_label: str,
                     earned_total += earned
                     _feedback(q, earned, verdict)
                     if show_codes:
-                        st.caption(f"Skill: {_skill_tag(q['skill'])}")
+                        st.caption(f"Skill: {_skill_tag(q['skill'], band)}")
                     row = per_skill.setdefault(q["skill"], [0, 0, []])
                     row[0] += earned
                     row[1] += q["marks"]
@@ -325,7 +334,7 @@ def _render_skill_practice(data: dict, band: str, stage_label: str) -> None:
         unsafe_allow_html=True,
     )
     with st.expander("How to tackle it", expanded=True):
-        for tip in skill["tips"][band]:
+        for tip in _tips(skill, band):
             st.markdown(f"- {tip}")
 
     sets = data["practice"].get((skill_id, band), [])
@@ -498,7 +507,7 @@ def _build_mock_pdf(spec: dict, title: str, include_key: bool) -> bytes:
         pdf.set_font("Helvetica", style, size)
         pdf.multi_cell(0, h, _safe_pdf_text(text), new_x="LMARGIN", new_y="NEXT")
 
-    stage_label = "Lower Primary" if spec["band"] == "lower" else "Upper Primary"
+    stage_label = LEVEL_LABELS[spec["band"]]
     line(title, 16, "B", 9)
     line(f"{stage_label}  |  {spec['paper']}", 11)
     if spec.get("text_types"):
@@ -552,7 +561,7 @@ def _build_mock_pdf(spec: dict, title: str, include_key: bool) -> bytes:
                 pdf.set_fill_color(*CATEGORY_COLOURS[s["group"]])
                 pdf.set_font("Helvetica", "B", 10)
                 pdf.multi_cell(0, 7, _safe_pdf_text(
-                    f"Question {number}  |  {s['name'].split(':')[0].upper()} [{s['code']}]  |  "
+                    f"Question {number}  |  {s['name'].split(':')[0].upper()} [{_code(s, spec['band'])}]  |  "
                     f"{q['marks']} mark{'s' if q['marks'] != 1 else ''}"), fill=True, new_x="LMARGIN", new_y="NEXT")
                 line("    " + q["q"], 9, "I", 5)
                 line("    Answer: " + _model_answer(q), 10, "", 5.5)
@@ -576,12 +585,12 @@ def _build_mock_pdf(spec: dict, title: str, include_key: bool) -> bytes:
         for row in skill_summary(spec):
             s = SKILL_BY_ID[row["skill"]]
             qs = ", ".join(map(str, row["qs"]))
-            cells = (s["code"], s["name"].split(":")[0], qs if len(qs) <= 20 else qs[:17] + "...", str(row["marks"]), "", "")
+            cells = (_code(s, band).split(" · ")[0], s["name"].split(":")[0], qs if len(qs) <= 20 else qs[:17] + "...", str(row["marks"]), "", "")
             pdf.set_font("Helvetica", "", 9)
             for w, c in zip(widths, cells):
                 pdf.cell(w, 7, _safe_pdf_text(c), border=1, new_x="RIGHT", new_y="TOP")
             pdf.ln(7)
-            line("    To improve: " + s["tips"][band][0], 8, "I", 4)
+            line("    To improve: " + _tips(s, band)[0], 8, "I", 4)
         pdf.ln(2)
         line("Total available: " + str(spec["total"]) + "     Total scored: ______", 10, "B", 6)
 
@@ -612,7 +621,7 @@ def _render_mock_exams(data: dict, band: str, stage_label: str) -> None:
         else:
             skills = st.multiselect("Choose skills", [s["id"] for s in SKILLS],
                                     default=[s["id"] for s in SKILLS],
-                                    format_func=lambda i: f"{SKILL_BY_ID[i]['icon']} {SKILL_BY_ID[i]['name']} ({SKILL_BY_ID[i]['code']})",
+                                    format_func=lambda i: f"{SKILL_BY_ID[i]['icon']} {SKILL_BY_ID[i]['name']} ({_code(SKILL_BY_ID[i], band)})",
                                     key=f"mock_pick_{band}")
         lang_marks = st.slider("Marks for the Language Section", 0, 15, 10, step=5, key=f"mock_lang_{band}",
                                help="Grammar, punctuation, vocabulary and sentence questions.")
@@ -631,7 +640,7 @@ def _render_mock_exams(data: dict, band: str, stage_label: str) -> None:
                     spec = generate_ai_exam(band, paper, PAPERS[paper], target, skills, difficulty, lang_marks,
                                             (genre_text,) if genre_text else ())
             except Exception as exc:
-                print(f"[inky] reading: AI mock exam failed: {exc}")
+                print(f"[otis] reading: AI mock exam failed: {exc}")
                 saved = {t["subgenre"] for t in _exam_pool(data, band, PAPERS[paper], (), True)}
                 matching = tuple(g for g in saved if g.lower() == genre_text.lower())
                 spec = build_mock_exam(data, band, paper, target, skills, difficulty, lang_marks, build_n,
@@ -661,7 +670,7 @@ def _render_mock_exams(data: dict, band: str, stage_label: str) -> None:
         st.caption(f"This exam has {spec['total']} marks rather than {spec['requested']}. Build again for a new one.")
     if spec.get("text_types"):
         st.caption("Text types: " + ", ".join(spec["text_types"]))
-    st.caption("Skills covered: " + ", ".join(f"{SKILL_BY_ID[s]['name'].split(':')[0]} ({SKILL_BY_ID[s]['code']})"
+    st.caption("Skills covered: " + ", ".join(f"{SKILL_BY_ID[s]['name'].split(':')[0]} ({_code(SKILL_BY_ID[s], band)})"
                                               for s in spec["skills"]))
 
     if FPDF_AVAILABLE:
@@ -685,7 +694,7 @@ def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=
 
     The texts and questions come from the reading_texts and reading_questions tables (see reading_data.py).
     taxonomy_path is kept so existing calls in app.py keep working; it is no longer used.
-    bubble: optional function from app.py that shows Inky's speech bubble.
+    bubble: optional function from app.py that shows Otis's speech bubble.
     """
     intro = "Practise one reading skill at a time, or build a mock exam to test them all."
     if bubble:
@@ -697,8 +706,8 @@ def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=
     data = load_reading()
     if _teacher_debug():
         with st.expander(f"Teacher note: reading content loaded from the {data['source']}"):
-            st.write(f"Practice sets found: {sum(len(v) for v in data['practice'].values())} "
-                     f"for {len(data['practice'])} skill/stage combinations. "
+            st.write(f"Practice sets found: {sum(len(v) for k, v in data['practice'].items() if k[1] != 'middle')} "
+                     f"for {sum(k[1] != 'middle' for k in data['practice'])} skill/stage combinations. "
                      f"Exam texts: lower {len(data['exams']['lower'])}, upper {len(data['exams']['upper'])}.")
             st.write(f"Skill ids the app knows: {', '.join(SKILL_BY_ID)}")
             st.write(f"Skill ids with practice texts: {', '.join(sorted({k[0] for k in data['practice']})) or 'none'}")
@@ -710,13 +719,11 @@ def render_reading_section(taxonomy_path: str = "reading_taxonomy.json", bubble=
         return
 
     # start on the student's own stage; they can still switch
-    age = str(st.session_state.get("age_band", "")).lower()
+    age = str(st.session_state.get("age_band", ""))
     if st.session_state.get("reading_age_band") != age:
         st.session_state["reading_age_band"] = age
-        st.session_state["reading_section_stage"] = (
-            "Lower Primary" if age.startswith("lower") else "Upper Primary"
-        )
-    st.session_state.setdefault("reading_section_stage", "Upper Primary")
+        st.session_state["reading_section_stage"] = LEVEL_LABELS[content_level(age)]
+    st.session_state.setdefault("reading_section_stage", LEVEL_LABELS["middle"])
     st.session_state.setdefault("reading_view", VIEW_SKILL)
 
     stage_label = st.radio("Stage", list(STAGE_MAP.keys()), horizontal=True, key="reading_section_stage")

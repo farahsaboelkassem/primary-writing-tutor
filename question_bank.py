@@ -170,10 +170,10 @@ def bank_questions(lesson, n=RUN_SIZE):
             try:
                 history = _fetch_history(sid, lesson["id"])
             except Exception as exc:
-                print(f"[inky] could not read question history: {exc}")
+                print(f"[otis] could not read question history: {exc}")
         return pick_questions(pool, history, n)
     except Exception as exc:
-        print(f"[inky] question bank unavailable, using built-in questions: {exc}")
+        print(f"[otis] question bank unavailable, using built-in questions: {exc}")
         return None
 
 
@@ -205,5 +205,5 @@ def bank_record(lesson, answers):
             _client().table("student_question_history").upsert(rows, on_conflict="student_id,question_code").execute()
         return True
     except Exception as exc:
-        print(f"[inky] could not save question history: {exc}")
+        print(f"[otis] could not save question history: {exc}")
         return False

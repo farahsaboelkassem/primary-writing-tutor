@@ -106,7 +106,7 @@ def load_rows(db, student_id, force=False):
             st.session_state["_book_db_ok"] = True
         except Exception as exc:
             st.session_state["_book_db_ok"] = False
-            print(f"[inky] writing book: could not read the table (has writing_book_setup.sql been run?): {exc}")
+            print(f"[otis] writing book: could not read the table (has writing_book_setup.sql been run?): {exc}")
     have = {(r.get("piece_id"), r.get("attempt_no")) for r in rows}
     rows = rows + [r for r in _local_rows() if (r.get("piece_id"), r.get("attempt_no")) not in have]
     st.session_state["_book_rows"] = {"sid": student_id, "rows": rows}
@@ -173,7 +173,7 @@ def save_attempt(db, student_id, *, title, prompt_text="", genre="", subgenre=""
                 raise RuntimeError("no database connection")
             db.table(TABLE).insert(row).execute()
         except Exception as exc:
-            print(f"[inky] writing book: kept on this device for now: {exc}")
+            print(f"[otis] writing book: kept on this device for now: {exc}")
             st.session_state["_book_db_ok"] = False
             local = _local_rows()
             local.append({**row, "body": row["body"][:6000]})
@@ -183,7 +183,7 @@ def save_attempt(db, student_id, *, title, prompt_text="", genre="", subgenre=""
         return {"saved": True, "piece_id": piece_id, "attempt_no": attempt_no, "title": clean_title,
                 "prev_total": prev_total, "best_prev": best_prev, "where": where}
     except Exception as exc:
-        print(f"[inky] writing book: could not save: {exc}")
+        print(f"[otis] writing book: could not save: {exc}")
         return {"saved": False}
 
 
@@ -192,7 +192,7 @@ def delete_piece(db, student_id, piece_id):
         try:
             db.table(TABLE).delete().eq("student_id", student_id).eq("piece_id", piece_id).execute()
         except Exception as exc:
-            print(f"[inky] writing book: could not delete: {exc}")
+            print(f"[otis] writing book: could not delete: {exc}")
     st.session_state["book_local"] = [r for r in _local_rows() if r.get("piece_id") != piece_id]
     _invalidate()
 

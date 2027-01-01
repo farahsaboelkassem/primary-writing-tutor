@@ -52,7 +52,7 @@ def list_recipients(db, student_id):
     try:
         rows = db.table("report_recipients").select("*").eq("student_id", student_id).execute().data or []
     except Exception as exc:
-        print(f"[inky] reports: could not read recipients: {exc}")
+        print(f"[otis] reports: could not read recipients: {exc}")
         return []
     return sorted(rows, key=lambda r: str(r.get("created_at", "")))
 
@@ -111,7 +111,7 @@ def request_recipient(db, student_id, student_name, email, recipient_name="", ro
             rid = res.data[0]["id"]
         _send_confirmation(rid, email, recipient_name, student_name)
     except Exception as exc:
-        print(f"[inky] reports: could not add recipient: {exc}")
+        print(f"[otis] reports: could not add recipient: {exc}")
         return False, "Something went wrong, so no email was sent. Please try again later."
     return True, f"We sent a confirmation email to {email}. Reports start once they press the button in it."
 
@@ -121,7 +121,7 @@ def remove_recipient(db, student_id, recipient_id):
         db.table("report_recipients").delete().eq("id", recipient_id).eq("student_id", student_id).execute()
         return True
     except Exception as exc:
-        print(f"[inky] reports: could not remove recipient: {exc}")
+        print(f"[otis] reports: could not remove recipient: {exc}")
         return False
 
 
@@ -137,7 +137,7 @@ def confirm_or_unsub(db, action, token):
         db.table("report_recipients").update({"status": "unsubscribed"}).eq("id", rid).execute()
         return True, "Done. You will not receive any more progress reports."
     except Exception as exc:
-        print(f"[inky] reports: could not update recipient: {exc}")
+        print(f"[otis] reports: could not update recipient: {exc}")
         return False, "Something went wrong. Please try the link again later."
 
 

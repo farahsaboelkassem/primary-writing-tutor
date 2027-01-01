@@ -3,8 +3,9 @@ import html
 import json
 import os
 import random
-import re
 import streamlit as st
+
+from stages import levels_in
 
 import game_common as gc
 
@@ -134,7 +135,7 @@ def load_shades_items(grade_band: str = "lower", csv_path: str = "shades_of_mean
             res = (
                 supabase_client.table("shades_of_meaning")
                 .select("*")
-                .eq("grade_band", grade_band)
+                .in_("grade_band", list(levels_in(grade_band)))
                 .execute()
             )
             if res.data:
@@ -151,7 +152,7 @@ def load_shades_items(grade_band: str = "lower", csv_path: str = "shades_of_mean
             with open(csv_path, mode="r", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
                 for row in reader:
-                    if row.get("grade_band", "").strip().lower() == grade_band.lower():
+                    if row.get("grade_band", "").strip().lower() in levels_in(grade_band):
                         row["cline_ordered"] = _parse_json_list(row.get("cline_ordered"))
                         row["distractors"] = _parse_json_list(row.get("distractors"))
                         items.append(row)
@@ -160,7 +161,7 @@ def load_shades_items(grade_band: str = "lower", csv_path: str = "shades_of_mean
 
     # 3. Final safety fallback
     if not items:
-        items = [x for x in FALLBACK_ITEMS if x["grade_band"] == grade_band] or FALLBACK_ITEMS
+        items = [x for x in FALLBACK_ITEMS if x["grade_band"] in levels_in(grade_band)] or FALLBACK_ITEMS
 
     return items
 

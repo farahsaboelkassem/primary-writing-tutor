@@ -37,7 +37,7 @@ def verify_pin(pin, stored, pepper=""):
         if scheme not in (PLAIN, PEPPERED):
             return False
         if scheme == PEPPERED and not pepper:
-            print("[inky] a PIN was hashed with a pepper, but PIN_PEPPER is not set")
+            print("[otis] a PIN was hashed with a pepper, but PIN_PEPPER is not set")
             return False
         actual = _digest(pin, salt, iterations, pepper if scheme == PEPPERED else "")
         return hmac.compare_digest(actual, expected)

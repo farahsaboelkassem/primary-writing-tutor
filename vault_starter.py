@@ -6,7 +6,7 @@ These work straight away, with no database. Once you import the same lists into 
 Each entry is: (genre, type, level, text, meaning, example sentence)
   genre   a genre name from the Writing Dojo (or "General" for words useful in any writing)
   type    "word" or "phrase"
-  level   "lower" (Grades 1-3), "upper" (Grades 4-6) or "both"
+  level   "lower" (shown to Grades 1-4), "upper" (shown to Grades 3-6) or "both"
   The example sentence must contain the word or phrase exactly, so quizzes can hide it.
 """
 

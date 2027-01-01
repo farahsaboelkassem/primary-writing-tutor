@@ -63,9 +63,10 @@ BADGE_ICONS = {
 EVENT_BADGE_INFO = {
     "🏅 First Arena Score": "Had a piece of writing marked in the Marking Arena",
     "🌟 High Flyer (20+/25)": "Scored 20 or more out of 25",
-    "🧱 Block Builder": "Got Inky's feedback on a part of your writing",
+    "🧱 Block Builder": "Got Otis's feedback on a part of your writing",
     "📈 Rewriter": "Beat your best score on a piece you had written before",
     "🧩 Gap Filler": "Finished a Fill the Gaps text",
+    "🎲 Story Dice Star": "Used your Story Dice words in a marked story",
     "📚 Word Wizard": "Scored 5 or more out of 6 on a Vocabulary Vault quiz",
     "🎭 Language Legend": "Practised 5 Language Arts lessons",
     "✏️ Grammar Guardian": "Practised 8 Grammar & Punctuation lessons",
@@ -210,7 +211,7 @@ def _record_failure(supabase, profile) -> str | None:
     try:
         supabase.table("student_profiles").update(changes).eq("student_id", profile["student_id"]).execute()
     except Exception as exc:   # the lock columns are added by pin_setup.sql; until then only the visit limit applies
-        print(f"[inky] could not record a failed sign-in (has pin_setup.sql been run?): {str(exc)[:160]}")
+        print(f"[otis] could not record a failed sign-in (has pin_setup.sql been run?): {str(exc)[:160]}")
         return None
     return _lock_message(LOCK_MINUTES) if locked else None
 
@@ -255,7 +256,7 @@ def sign_up_student(display_name: str, email: str, pin_code: str) -> tuple[bool,
     except Exception as exc:
         # The database may not have the pin_hash column yet (run pin_setup.sql). Sign-up must keep working,
         # so fall back to the old way for now. Those accounts are hashed the first time they sign in.
-        print(f"[inky] sign-up without pin_hash (has pin_setup.sql been run?): {str(exc)[:160]}")
+        print(f"[otis] sign-up without pin_hash (has pin_setup.sql been run?): {str(exc)[:160]}")
         payload.pop("pin_hash", None)
         payload["pin_code"] = clean_pin
         res = supabase.table("student_profiles").insert(payload).execute()
@@ -307,14 +308,14 @@ def sign_in_student(email_or_name: str, pin_code: str) -> tuple[bool, str]:
                 {"pin_hash": pin_security.hash_pin(clean_pin, _pepper())}
             ).eq("student_id", profile["student_id"]).execute()
         except Exception as exc:
-            print(f"[inky] could not hash a PIN yet (has pin_setup.sql been run?): {str(exc)[:160]}")
+            print(f"[otis] could not hash a PIN yet (has pin_setup.sql been run?): {str(exc)[:160]}")
     if profile.get("failed_attempts") or profile.get("locked_until"):
         try:
             supabase.table("student_profiles").update(
                 {"failed_attempts": 0, "locked_until": None}
             ).eq("student_id", profile["student_id"]).execute()
         except Exception as exc:
-            print(f"[inky] could not clear failed sign-ins: {str(exc)[:160]}")
+            print(f"[otis] could not clear failed sign-ins: {str(exc)[:160]}")
 
     profile["last_active"] = now
     st.session_state["_signin_fails"] = []
@@ -451,7 +452,7 @@ def _atomic_add_xp(supabase, student_id: str, points: int):
         return int(data) if data is not None else None
     except Exception as exc:
         st.session_state["_xp_rpc_off"] = True   # not set up: use the older method for the rest of the visit
-        print(f"[inky] add_student_xp is not available, using read-then-write: {str(exc)[:160]}")
+        print(f"[otis] add_student_xp is not available, using read-then-write: {str(exc)[:160]}")
         return None
 
 
@@ -558,7 +559,7 @@ def logged_before(section_name: str, item_title: str, activity_type: str | None 
             q = q.eq("activity_type", activity_type)
         return bool(q.limit(1).execute().data)
     except Exception as exc:
-        print(f"[inky] could not check earlier activity: {exc}")
+        print(f"[otis] could not check earlier activity: {exc}")
         return False
 
 
@@ -763,18 +764,18 @@ html, body, .stApp, .stApp p, .stApp label, .stApp input, .stApp button { font-f
 .auth-note { color:var(--muted); font-size:.85rem; text-align:center; margin-top:.9rem; line-height:1.4; }
 
 /* ---------- Tabs ---------- */
-[data-baseweb="tab-list"] { gap:.35rem; background:var(--accent-soft); padding:.3rem; border-radius:999px; }
-button[data-baseweb="tab"] { flex:1; height:2.6rem; border-radius:999px !important; background:transparent; }
-button[data-baseweb="tab"] p { font-weight:800 !important; color:var(--accent-dark) !important; }
-button[data-baseweb="tab"][aria-selected="true"] { background:#fff !important; box-shadow:0 3px 10px rgba(61,52,153,.18); }
-[data-baseweb="tab-highlight"], [data-baseweb="tab-border"] { display:none !important; }
+:is([data-baseweb="tab-list"], [data-testid="stTabs"] [role="tablist"]) { gap:.35rem; background:var(--accent-soft); padding:.3rem; border-radius:999px; }
+:is(button[data-baseweb="tab"], [data-testid="stTab"]) { flex:1; justify-content:center; height:2.6rem; border-radius:999px !important; background:transparent; }
+:is(button[data-baseweb="tab"], [data-testid="stTab"]) p { font-weight:800 !important; color:var(--accent-dark) !important; }
+:is(button[data-baseweb="tab"], [data-testid="stTab"])[aria-selected="true"] { background:#fff !important; box-shadow:0 3px 10px rgba(61,52,153,.18); }
+[data-baseweb="tab-highlight"], [data-baseweb="tab-border"], [data-testid="stTab"] .react-aria-SelectionIndicator { display:none !important; }
 
 /* ---------- Form ---------- */
 [data-testid="stForm"] { border:none !important; background:transparent !important; padding:.5rem 0 0 !important; }
 .stApp label p { font-weight:800 !important; color:var(--ink) !important; }
-[data-baseweb="input"] { background:#fff !important; border:2px solid var(--line) !important; border-radius:14px !important; }
+:is([data-baseweb="input"], [data-testid="stTextInputRootElement"]) { background:#fff !important; border:2px solid var(--line) !important; border-radius:14px !important; }
 [data-baseweb="base-input"] { background:transparent !important; border-radius:14px !important; }
-[data-baseweb="input"]:focus-within { border-color:var(--accent) !important; box-shadow:0 0 0 3px rgba(107,99,217,.18); }
+:is([data-baseweb="input"], [data-testid="stTextInputRootElement"]):focus-within { border-color:var(--accent) !important; box-shadow:0 0 0 3px rgba(107,99,217,.18); }
 .stApp input { color:var(--ink) !important; font-weight:600; }
 [data-testid="stFormSubmitButton"] button {
   height:3rem; border:none !important; border-radius:999px !important; color:#fff !important;
@@ -787,11 +788,11 @@ button[data-baseweb="tab"][aria-selected="true"] { background:#fff !important; b
 </style>
 """
 
-AUTH_HERO_HTML = (
+AUTH_HERO_HTML = (   # {otis} is filled in when the page is drawn
     '<div class="auth-hero">'
-    '<div class="auth-owl">🦉</div>'
+    '<div class="auth-owl">{otis}</div>'
     '<div class="auth-title">The Writing Adventure</div>'
-    '<div class="auth-sub">Inky is ready to help you write. Sign in to keep your stars, titles and stories safe.</div>'
+    '<div class="auth-sub">Otis is ready to help you write. Sign in to keep your stars, titles and stories safe.</div>'
     '</div>'
 )
 
@@ -810,7 +811,8 @@ def _auth_error(exc: Exception) -> str:
 
 def render_auth_page() -> None:
     st.markdown(AUTH_CSS, unsafe_allow_html=True)
-    st.markdown(AUTH_HERO_HTML, unsafe_allow_html=True)
+    from otis_mascot import otis_face
+    st.markdown(AUTH_HERO_HTML.replace("{otis}", otis_face("76px")), unsafe_allow_html=True)
 
     tab_signin, tab_signup = st.tabs(["🔑 Sign in", "🌟 Create account"])
 
@@ -852,65 +854,3 @@ def render_auth_page() -> None:
                         st.error(msg)
 
     st.markdown(AUTH_NOTE_HTML, unsafe_allow_html=True)
-
-
-def render_profile_progress_tab(profile: dict) -> None:
-    data = get_student_dashboard_data(profile["student_id"])
-    xp = int(profile.get("xp_points") or 0)
-    title = profile.get("current_title") or compute_title(xp)
-    badges = _parse_badges(profile.get("badges"))
-
-    st.subheader(f"🏅 {profile['display_name']} — {title}")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("XP Points", xp)
-    c2.metric("Current Title", title)
-    c3.metric("Badges Earned", len(badges))
-    c4.metric("Marked Items", len(data["marked_history"]))
-
-    st.markdown("### 🎖️ Badges")
-    if badges:
-        for b in badges:
-            st.success(f"**{badge_label(b)}** — {b.get('description', '')} *(Earned: {b.get('earned_on', '')})*")
-    else:
-        st.info("No badges earned yet—complete writing marks, vocabulary practice, or quizzes to unlock badges!")
-
-    st.markdown("### 📝 History of Marked Items & Grades")
-    if data["marked_history"]:
-        for item in data["marked_history"]:
-            st.write(
-                f"- **{item.get('item_title')}** ({item.get('genre_or_skill') or item.get('section_name')}) "
-                f"— **Grade/Score:** `{item.get('score_or_grade') or 'Recorded'}` "
-                f"| +{item.get('xp_earned', 0)} XP"
-            )
-    else:
-        st.caption("No marked writing items recorded yet.")
-
-    st.markdown("### 📚 Lessons & Reading Practice")
-    if data["lessons"]:
-        for item in data["lessons"]:
-            st.write(
-                f"- **{item.get('item_title')}** ({item.get('section_name')}) "
-                f"— Status/Result: `{item.get('score_or_grade') or 'Completed'}`"
-            )
-    else:
-        st.caption("No lessons or reading practice logged yet.")
-
-    st.markdown("### 🧠 Quizzes & Drills")
-    if data["quizzes"]:
-        for item in data["quizzes"]:
-            st.write(
-                f"- **{item.get('item_title')}** ({item.get('section_name')}) "
-                f"— Score: `{item.get('score_or_grade') or 'Completed'}`"
-            )
-    else:
-        st.caption("No quizzes logged yet.")
-
-    st.markdown("### 📖 Saved & Practiced Vocabulary")
-    if data["vocabulary"]:
-        for v in data["vocabulary"]:
-            st.write(
-                f"- **{v.get('word_or_phrase')}** [{v.get('genre_or_category')}] — "
-                f"`{v.get('mastery_status')}` (Practiced {v.get('times_practiced', 1)}x)"
-            )
-    else:
-        st.caption("No vocabulary words saved to this profile yet.")

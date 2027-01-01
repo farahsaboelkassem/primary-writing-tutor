@@ -9,7 +9,7 @@ import ink_quest
 
 GAMES = [
     {
-        "id": "ink_quest", "icon": "🦉", "title": "Inky's Ink-Quest", "tag": "Platform adventure", "accent": "#6d28d9",
+        "id": "ink_quest", "icon": "🦉", "title": "Otis's Ink-Quest", "tag": "Platform adventure", "accent": "#6d28d9",
         "blurb": "Run, jump and power up by answering grammar, spelling and word questions. Beat the boss at the end of each world!",
     },
     {

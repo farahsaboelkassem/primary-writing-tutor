@@ -19,8 +19,9 @@ from reading_content import LANGUAGE_SKILLS, READING_SKILLS, SKILL_BY_ID
 from reading_data import GENRE_LABEL, _build_question
 
 TIMEOUT = 180
-AGES = {"lower": ("Lower Primary (ages 6 to 8)", "150 to 220", "short, clear sentences and everyday words"),
-        "upper": ("Upper Primary (ages 8 to 11)", "300 to 420", "varied sentences and richer vocabulary")}
+AGES = {"lower": ("Grades 1 to 2 (ages 5 to 7)", "80 to 150", "very short, clear sentences and everyday words"),
+        "middle": ("Grades 3 to 4 (ages 7 to 9)", "180 to 280", "clear sentences, some longer ones, and a few new words"),
+        "upper": ("Grades 5 to 6 (ages 9 to 11)", "300 to 420", "varied sentences and richer vocabulary")}
 LEVELS = {"Gentler": "mostly level 1", "Balanced": "mostly level 2, with some level 1 and 3",
           "Stretching": "mostly levels 2 and 3"}
 

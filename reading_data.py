@@ -161,12 +161,12 @@ def load_reading():
         if not texts or not questions:
             raise RuntimeError("the reading tables are empty")
     except Exception as exc:
-        print(f"[inky] reading: using the CSV files ({exc})")
+        print(f"[otis] reading: using the CSV files ({exc})")
         source = "csv"
         try:
             texts, questions = _from_csv()
         except Exception as exc2:
-            print(f"[inky] reading: no reading content found ({exc2})")
+            print(f"[otis] reading: no reading content found ({exc2})")
             return {"practice": {}, "exams": {b: [] for b in BANDS}, "problems": ["No reading content was found."],
                     "source": "none"}
 
@@ -207,4 +207,8 @@ def load_reading():
             practice.setdefault((s["skill"], s["band"]), []).append(s)
         else:
             problems.append(f"Text {tid}: practice texts need a valid skill_id.")
+    # Texts are marked lower or upper. Grades 3-4 ("middle") can use both, easier ones first.
+    exams["middle"] = exams["lower"] + exams["upper"]
+    for skill in {k[0] for k in practice}:
+        practice[(skill, "middle")] = practice.get((skill, "lower"), []) + practice.get((skill, "upper"), [])
     return {"practice": practice, "exams": exams, "problems": problems, "source": source}

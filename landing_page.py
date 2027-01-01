@@ -19,6 +19,8 @@ from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
+from stages import content_level
+
 # ------------------------------------------------------------------
 # Section names (the sidebar menu uses these too)
 # ------------------------------------------------------------------
@@ -78,9 +80,9 @@ if os.path.isdir(_MAP_DIR):
     try:
         import streamlit.components.v1 as _components
 
-        _map_component = _components.declare_component("inky_adventure_map", path=_MAP_DIR)
+        _map_component = _components.declare_component("otis_adventure_map", path=_MAP_DIR)
     except Exception as exc:
-        print(f"[inky] map component unavailable: {exc}")
+        print(f"[otis] map component unavailable: {exc}")
 
 # Where each place sits on the map (0-1000 wide, 0-740 high) and on a phone (0-600 wide).
 MAP_POS = {
@@ -130,13 +132,13 @@ def _map_args(items, ctx, name, lower, chips, is_new):
             "color": ctx["accent"](nav), "x": x, "y": y, "nx": phone_x[nav], "ny": phone_y[nav],
             "deco": list(MAP_DECO.get(nav, ("🌴", "🌿"))), "badge": badge, "recommended": nav == next_stop,
         })
-    inky_at = next_stop or (NAV_GAMES if all_done else NAV_DOJO)
+    otis_at = next_stop or (NAV_GAMES if all_done else NAV_DOJO)
     says = "Start here!" if next_stop else ("Time to play!" if all_done else "Let's go!")
     return {
         "hello": f"Welcome, {name}!" if is_new else f"Welcome back, {name}!",
         "chips": chips, "hint": "Tap a place to explore!", "lower": lower,
         "locations": locations, "trail": MAP_TRAIL, "trail_narrow": MAP_TRAIL_PHONE,
-        "inky_at": inky_at, "inky_says": says,
+        "otis_at": otis_at, "otis_says": says, "otis_img": ctx.get("otis_img") or "",
     }
 
 
@@ -169,10 +171,9 @@ HOME_CSS = """
 .home-sub { opacity:.95; font-size:1.02rem; margin-top:.2rem; }
 .home-chips { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.5rem; }
 .home-chip { background:rgba(255,255,255,.2); border-radius:999px; padding:.12rem .7rem; font-size:.88rem; font-weight:700; }
-.home-h { font-family:'Fredoka','Baloo 2',sans-serif; font-weight:700; font-size:1.35rem; color:#fff; margin:.9rem 0 .2rem;
-  text-shadow:0 2px 6px rgba(0,0,0,.25); }
-.home-note { color:#fff; opacity:.95; font-size:.95rem; margin-bottom:.4rem; text-shadow:0 1px 4px rgba(0,0,0,.25); }
-.home-bar { background:rgba(255,255,255,.35); border-radius:999px; height:14px; overflow:hidden; margin:.2rem 0 .5rem; }
+.home-h { font-family:'Fredoka','Baloo 2',sans-serif; font-weight:700; font-size:1.35rem; color:#2b2a4a; margin:.9rem 0 .2rem; }
+.home-note { color:#5b5a73; font-size:.95rem; margin-bottom:.4rem; }
+.home-bar { background:#e8e4f3; border-radius:999px; height:14px; overflow:hidden; margin:.2rem 0 .5rem; }
 .home-bar > div { height:100%; border-radius:999px; background:linear-gradient(90deg,#ffd45c,#ff9a3c); }
 [class*="st-key-hometodo_"], [class*="st-key-hometile_"] { background:#fffdf7; border:2px solid #efe3bd; border-radius:18px;
   padding:.5rem .9rem; margin-bottom:.45rem; box-shadow:0 4px 14px rgba(0,0,0,.1); }
@@ -198,7 +199,7 @@ def remove_todo(student_id, item_key):
         from auth_progress import get_supabase_client
         todo_store.set_status(get_supabase_client(), student_id, item_key, "removed")
     except Exception as exc:
-        print(f"[inky] home: could not remove the item: {exc}")
+        print(f"[otis] home: could not remove the item: {exc}")
     st.session_state.pop("_home_cache", None)
     keys = st.session_state.get("_todo_keys")
     if keys is not None:
@@ -208,8 +209,7 @@ def remove_todo(student_id, item_key):
 def go_to(target, deep=None):
     st.session_state["nav_choice"] = target
     if deep and deep.get("sp"):
-        st.session_state["sp_band"] = deep["band"]
-        st.session_state["sp_lesson_pick"] = deep["lesson"]
+        st.session_state["sp_open"] = deep["lesson"]      # spelling_arena.py opens this lesson
         st.session_state.pop(f"sp_quiz_{deep['lesson']}", None)
     elif deep:
         p = deep["prefix"]
@@ -242,7 +242,7 @@ def _load(student_id, dashboard):
         data["activities"] = [a for a in d.get("activities", []) if a.get("activity_type") != "wellbeing_flag"]
         data["vocab"] = len(d.get("vocabulary", []))
     except Exception as exc:
-        print(f"[inky] home: could not read progress: {exc}")
+        print(f"[otis] home: could not read progress: {exc}")
     try:
         from auth_progress import get_supabase_client
         res = (
@@ -251,7 +251,7 @@ def _load(student_id, dashboard):
         )
         data["history"] = res.data or []
     except Exception as exc:
-        print(f"[inky] home: could not read question history: {exc}")
+        print(f"[otis] home: could not read question history: {exc}")
     try:
         from auth_progress import get_supabase_client
         db = get_supabase_client()
@@ -274,7 +274,7 @@ def _load(student_id, dashboard):
                         "title": f"Lesson {info.get('lesson_number')}: {info.get('title')}",
                     })
     except Exception as exc:
-        print(f"[inky] home: could not read spelling progress: {exc}")
+        print(f"[otis] home: could not read spelling progress: {exc}")
     try:
         import todo_store
         from auth_progress import get_supabase_client
@@ -290,7 +290,7 @@ def _load(student_id, dashboard):
                 item["finished_today"] = True
             data["todo"].append(item)
     except Exception as exc:
-        print(f"[inky] home: could not read the to-do list: {exc}")
+        print(f"[otis] home: could not read the to-do list: {exc}")
     st.session_state["_home_cache"] = {"sid": student_id, "t": time.time(), "data": data}
     return data
 
@@ -411,7 +411,7 @@ def build_todo(data, lower):
     if wip == NAV_DOJO:
         add("resume", NAV_DOJO, "✏️", "Finish your piece", "You started writing. Pick up right where you left off!")
     elif wip == NAV_ARENA:
-        add("resume", NAV_ARENA, "🏅", "Get feedback on your writing", "Your writing is ready. Let Inky read it and tell you what is great.")
+        add("resume", NAV_ARENA, "🏅", "Get feedback on your writing", "Your writing is ready. Let Otis read it and tell you what is great.")
 
     # 1b. Lessons the student added from their marking
     for it in data.get("todo", [])[:3]:
@@ -420,7 +420,7 @@ def build_todo(data, lower):
 
     # 2. First piece, or the next skill to grow
     if not marked:
-        add("first", NAV_DOJO, "🥋", "Write your first piece", "Pick a style, then write one part at a time with Inky.")
+        add("first", NAV_DOJO, "🥋", "Write your first piece", "Pick a style, then write one part at a time with Otis.")
     else:
         skill = weakest_skill(marked)
         if skill:
@@ -513,7 +513,7 @@ def _quick_links(ctx):
 def render_home(profile, ctx):
     """ctx: age_band, xp, level_info(xp), accent(nav) and dashboard(student_id)."""
     name = html.escape(str(profile.get("display_name") or "friend").strip() or "friend")
-    lower = str(ctx.get("age_band", "")).startswith("Lower")
+    lower = content_level(ctx.get("age_band")) == "lower"
     data = _load(profile["student_id"], ctx["dashboard"])
     items = build_todo(data, lower)
     streak = _streak(data["activities"])
@@ -532,7 +532,7 @@ def render_home(profile, ctx):
         with st.expander("Prefer buttons? Use these instead of the map"):
             _quick_links(ctx)
     else:
-        print("[inky] home: the map_component folder is missing, showing buttons instead")
+        print("[otis] home: the map_component folder is missing, showing buttons instead")
         st.markdown('<div class="home-h">🧭 Where do you want to go?</div>', unsafe_allow_html=True)
         _quick_links(ctx)
 

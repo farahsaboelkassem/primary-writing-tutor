@@ -34,7 +34,7 @@ def add_item(db, student_id, item):
             ).execute()
             return True
         except Exception as exc:
-            print(f"[inky] todo: could not save to the database, keeping it for this visit: {exc}")
+            print(f"[otis] todo: could not save to the database, keeping it for this visit: {exc}")
     items = [i for i in st.session_state.get("todo_items", []) if i.get("item_key") != row["item_key"]]
     items.append({**row, "status": "open", "created_at": _now().isoformat()})
     st.session_state["todo_items"] = items
@@ -51,7 +51,7 @@ def load_items(db, student_id):
                 .order("created_at", desc=True).execute().data or []
             )
         except Exception as exc:
-            print(f"[inky] todo: could not read the database: {exc}")
+            print(f"[otis] todo: could not read the database: {exc}")
     have = {r["item_key"] for r in rows}
     rows += [i for i in st.session_state.get("todo_items", []) if i["item_key"] not in have and i.get("status") == "open"]
     cutoff = (_now() - timedelta(days=KEEP_DAYS)).isoformat()
@@ -76,7 +76,7 @@ def set_status(db, student_id, item_key, status):
                 {"status": status, "done_at": _now().isoformat() if status == "done" else None}
             ).eq("student_id", student_id).eq("item_key", item_key).execute()
         except Exception as exc:
-            print(f"[inky] todo: could not update the database: {exc}")
+            print(f"[otis] todo: could not update the database: {exc}")
     st.session_state["todo_items"] = [
         i for i in st.session_state.get("todo_items", []) if i.get("item_key") != item_key
     ]

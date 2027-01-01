@@ -1,4 +1,4 @@
-"""Inky's Ink-Quest: a platform game where answering questions powers you up.
+"""Otis's Ink-Quest: a platform game where answering questions powers you up.
 
 How it differs from a plain game embed:
   * The game runs in a small component (ink_quest_component/index.html) and sends its result BACK to
@@ -9,22 +9,23 @@ How it differs from a plain game embed:
   * Questions the child gets right or wrong are recorded in their question history, so the Home page
     and parent reports can see what they find tricky.
 """
-import json
 import os
 import random
 import uuid
 from datetime import datetime, timezone
 
 import streamlit as st
+
+from stages import content_level
 import streamlit.components.v1 as components
 
 _DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ink_quest_component")
 _component = None
 if os.path.isdir(_DIR):
     try:
-        _component = components.declare_component("inky_ink_quest", path=_DIR)
+        _component = components.declare_component("otis_ink_quest", path=_DIR)
     except Exception as exc:
-        print(f"[inky] ink-quest component unavailable: {exc}")
+        print(f"[otis] ink-quest component unavailable: {exc}")
 
 MAX_RUN_XP = 160        # most XP one game can ever pay out
 DAILY_GAME_XP = 300     # most game XP per student per day
@@ -169,7 +170,7 @@ def _bank_rows(_db, ids):
             _db.table("question_bank").select("*").in_("lesson_id", list(ids)).eq("active", True).execute().data or []
         )
     except Exception as exc:
-        print(f"[inky] ink-quest: could not read the question bank: {exc}")
+        print(f"[otis] ink-quest: could not read the question bank: {exc}")
         return []
 
 
@@ -215,7 +216,7 @@ def _spelling_pool(band, db):
             return []
         rows = db.table("spelling_questions").select("*").in_("lesson_id", ids).execute().data or []
     except Exception as exc:
-        print(f"[inky] ink-quest: could not read spelling questions: {exc}")
+        print(f"[otis] ink-quest: could not read spelling questions: {exc}")
         return []
     pool = []
     for r in rows:
@@ -282,7 +283,7 @@ def _xp_today(db, student_id):
         )
         return sum(int(r.get("xp_earned") or 0) for r in rows if str(r.get("created_at", "")) >= start)
     except Exception as exc:
-        print(f"[inky] ink-quest: could not check today's game XP: {exc}")
+        print(f"[otis] ink-quest: could not check today's game XP: {exc}")
         return 0
 
 
@@ -327,7 +328,7 @@ def _handle_result(result, db, student_id, award_xp, log_activity):
         for lesson_id, items in by_lesson.items():
             question_bank.bank_record({"id": lesson_id}, items)
     except Exception as exc:
-        print(f"[inky] ink-quest: could not save question history: {exc}")
+        print(f"[otis] ink-quest: could not save question history: {exc}")
 
     if award < claimed:
         note = " That is today's game XP limit, so more practice in the other sections will earn more!"
@@ -353,9 +354,9 @@ def _new_set():
 def render_ink_quest(db, student_id, age_band, award_xp=None, log_activity=None):
     if _component is None:
         st.info("This game is being set up. Come back soon!")
-        print("[inky] ink-quest: the ink_quest_component folder is missing")
+        print("[otis] ink-quest: the ink_quest_component folder is missing")
         return
-    band = "lower" if str(age_band).startswith("Lower") else "upper"
+    band = content_level(age_band)
 
     c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
     world = c1.selectbox("Choose your quest world:", list(WORLDS), key="iq_world")
