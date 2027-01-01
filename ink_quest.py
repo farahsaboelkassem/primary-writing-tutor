@@ -191,12 +191,16 @@ def _lesson_pool(module_name, band, db, only_titles=None):
     if only_titles:
         lessons = [l for l in lessons if any(w in l["title"].lower() for w in only_titles)]
     pool = []
+    bank = _bank_rows(db, tuple(l["id"] for l in lessons))
+    in_bank = {str(row.get("question_code") or "").strip() for row in bank}
     for lesson in lessons:
         for q in question_bank.builtin_questions(lesson):
+            if q["code"] in in_bank:  # the bank holds a copy, so the same question can't come up twice
+                continue
             g = _game_question(q, lesson["id"])
             if g:
                 pool.append(g)
-    for row in _bank_rows(db, tuple(l["id"] for l in lessons)):
+    for row in bank:
         q = question_bank.row_to_question(row)
         g = _game_question(q, row.get("lesson_id")) if q else None
         if g:
