@@ -14,6 +14,7 @@ For the weekly batch. Everything here waits for the owner's approval on the `?pa
 
 ## Rules for every item
 
+- **Match the Cambridge Primary English curriculum.** Teach what it covers at that stage, and use its terms. Say "fiction" and "non-fiction", never other names for them.
 - **One right answer.** A wrong answer must be clearly wrong, not just less good. If a careful child could defend another answer, drop the item.
 - **The reason must be true.** Check spelling, grammar and facts. Don't include a fact you can't be sure of.
 - British spelling and words: colour, mum, full stop, rubber, trainers. Curly quotes only inside speech.
