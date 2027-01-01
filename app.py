@@ -1,6 +1,7 @@
 """The Writing Adventure - Base Streamlit App, UI, Database & API Routing"""
 
 import base64
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 import html
 from datetime import datetime
 from io import BytesIO
@@ -723,11 +724,15 @@ APP_REFERER = "https://the-writing-adventure.streamlit.app"
 # FREE MODELS ONLY on OpenRouter. Paid OpenRouter models are refused automatically.
 FREE_ROUTER = "openrouter/free"
 
+# Checked 1 January 2027. Free models come and go, so look here first if Otis stops answering: https://openrouter.ai/models
+# The named ones were listed as not training on what children write. The router picks any free model at random, and
+# some of those do, so it is only the last resort.
 FREE_TEXT_MODELS = [
-    FREE_ROUTER,
-    "meta-llama/llama-3.3-70b-instruct:free",
     "z-ai/glm-5.3:free",
+    "recursive/flint-v1.1:free",
+    "google/gemma-4-31b-it:free",
     "google/gemma-4-26b-a4b-it:free",
+    FREE_ROUTER,
 ]
 FREE_VISION_MODELS = [
     FREE_ROUTER,
@@ -735,6 +740,8 @@ FREE_VISION_MODELS = [
     "google/gemma-4-26b-a4b-it:free",
 ]
 MODEL_TIMEOUT = 25.0   # give up on a busy model quickly and try the next one
+MARK_TIMEOUT = 60.0    # marking is a longer answer
+THINKING_ROOM = 3000   # many free models "think" first, and that counts towards max_tokens: without room, the answer is empty
 
 
 def is_free_model(model):
@@ -822,7 +829,72 @@ def get_provider_client(api_key, base_url, use_openrouter_headers=False):
         base_url=base_url,
         default_headers=headers,
         timeout=45.0,
+        max_retries=0,   # we move on to the next model instead; the library's own retries tripled every wait
     )
+
+
+class AIError(RuntimeError):
+    """Otis could not get an answer. str() is for the child; .reason is a short note for a grown-up."""
+
+    def __init__(self, message, reason=""):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _failure_reason(errors):
+    """The likeliest cause, in plain words, from what the AI service said."""
+    low = " ".join(errors).lower()
+    if "per-day" in low:
+        return "the free AI allowance for today is used up. It starts again at midnight UTC."
+    if "data policy" in low or "guardrail" in low:
+        return "the privacy settings on the OpenRouter account are blocking the free AI models."
+    if "402" in low:
+        return "the OpenRouter account balance needs looking at."
+    if "429" in low or "rate" in low and "limit" in low:
+        return "the free AI models are too busy right now."
+    if "timed out" in low or "time budget" in low:
+        return "the free AI models were too slow to answer."
+    if "unreadable" in low or "empty response" in low:
+        return "the free AI models answered, but not in a way the app could use."
+    return "the AI service could not be reached. The app's logs have the details."
+
+
+def _ask_one_model(target, messages, max_tokens, temperature, seconds, as_json):
+    """One request to one model, stopped after `seconds` whatever happens."""
+    client = get_provider_client(target["api_key"], target["base_url"], target["or_headers"])
+    args = dict(model=target["model"], messages=messages, max_tokens=max_tokens, temperature=temperature)
+    extras = {}
+    if target["or_headers"]:   # OpenRouter
+        args["max_tokens"] = max_tokens + THINKING_ROOM
+        extras["extra_body"] = {"reasoning": {"effort": "low"}}
+        if as_json:
+            extras["response_format"] = {"type": "json_object"}
+    ends = time.time() + seconds
+
+    def ask(**more):
+        # A thread, because the library's timeout restarts whenever the service sends anything to keep the line open.
+        left = max(1.0, ends - time.time())
+        pool = ThreadPoolExecutor(max_workers=1)
+        try:
+            return pool.submit(client.chat.completions.create, timeout=left, **args, **more).result(timeout=left)
+        except FutureTimeout:
+            raise RuntimeError("timed out") from None
+        finally:
+            pool.shutdown(wait=False)
+
+    try:
+        resp = ask(**extras)
+    except Exception as exc:
+        if not extras or getattr(exc, "status_code", None) != 400:
+            raise
+        resp = ask()           # this model does not accept the extra settings
+    choices = getattr(resp, "choices", None)
+    if not choices:
+        raise RuntimeError(f"No answer: {getattr(resp, 'error', None)}")
+    text = (choices[0].message.content or "").strip()
+    if not text:
+        raise RuntimeError(f"Empty response from model (finish_reason={getattr(choices[0], 'finish_reason', None)}).")
+    return text
 
 
 def _build_attempt_targets(models=None):
@@ -872,15 +944,17 @@ def _build_attempt_targets(models=None):
     return targets
 
 
-def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, timeout=None, budget=None):
+def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, timeout=None, budget=None, check=None):
     """Try the OpenRouter free models first, then any other configured providers (never Gemini, see above).
 
     budget: the most seconds to spend in total. Once it is nearly used up after a failure, stop trying more models,
-    so a child is never left waiting through every model in turn."""
+    so a child is never left waiting through every model in turn.
+    check: for JSON answers. Called with the reply; if it raises ValueError, the next model is tried."""
     targets = _build_attempt_targets(models=models)
     if not targets:
         print("[otis] no API keys configured (checked OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY)")
-        raise RuntimeError("Otis can't reach its helper right now. Please tell your teacher or parent.")
+        raise AIError("Otis can't reach its helper right now. Please tell your teacher or parent.",
+                      "no AI key was found in the app's secrets (OPENROUTER_API_KEY).")
 
     errors = []
     auth_failures = 0
@@ -894,34 +968,32 @@ def call_openrouter(messages, models=None, max_tokens=700, temperature=0.7, time
                 errors.append("time budget used up")
                 break
             per_try = min(per_try, max(5, left))
+        if t["provider"] == "OpenRouter" and any("per-day" in e for e in errors):
+            continue                      # the daily allowance is shared by all the free models
         try:
-            client = get_provider_client(t["api_key"], t["base_url"], t["or_headers"])
-            resp = client.chat.completions.create(
-                model=t["model"],
-                messages=messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                timeout=per_try,
-            )
-            text = (resp.choices[0].message.content or "").strip()
-            if not text:
-                raise RuntimeError("Empty response from model.")
+            text = _ask_one_model(t, messages, max_tokens, temperature, per_try, as_json=check is not None)
+            if check:
+                try:
+                    check(text)
+                except ValueError as exc:
+                    raise RuntimeError(f"unreadable reply: {exc}") from exc
             st.session_state["last_model_used"] = f"{t['provider']}:{t['model']}"
             return text
         except Exception as exc:
             msg = str(exc)
             errors.append(f"{t['provider']}/{t['model']}: {msg[:250]}")
             low = msg.lower()
-            if "401" in low or "invalid api key" in low or "api_key_invalid" in low:
+            if getattr(exc, "status_code", None) == 401 or "invalid api key" in low or "api_key_invalid" in low:
                 auth_failures += 1
             continue
 
     if auth_failures == len(targets):
         print("[otis] all configured providers rejected their API keys")
-        raise RuntimeError("Otis can't reach its helper right now. Please tell your teacher or parent.")
+        raise AIError("Otis can't reach its helper right now. Please tell your teacher or parent.",
+                      "the AI key in the app's secrets was refused. It may be mistyped, expired or deleted.")
 
     ilog("[otis] every configured provider/model failed: " + " || ".join(errors))
-    raise RuntimeError("Otis is very busy right now. Please try again in a moment.")
+    raise AIError("Otis is very busy right now. Please try again in a moment.", _failure_reason(errors))
 
 
 def _fix_json_line(line):
@@ -965,34 +1037,41 @@ JSON_SYSTEM_PROMPT = (
 )
 
 
-def call_json(prompt_text, task_key, models=None, temperature=0.55, budget=None):
-    """Ask for JSON. If the answer can't be read, repair it, and if that fails ask once more.
-    budget: the most seconds to spend in total (both tries together)."""
-    last_error = None
-    deadline = time.time() + budget if budget else None
-    for attempt in range(2):
-        left = None
-        if deadline:
-            left = deadline - time.time()
-            if attempt and left < 8:
-                break                     # not enough time left for a second try
-        raw = call_openrouter(
-            [
-                {"role": "system", "content": JSON_SYSTEM_PROMPT},
-                {"role": "user", "content": prompt_text},
-            ],
-            models=models or FREE_TEXT_MODELS,
-            max_tokens=MAX_TOKENS[task_key],
-            temperature=temperature if attempt == 0 else max(0.1, temperature - 0.3),
-            timeout=90 if task_key == "mark" else None,
-            budget=left,
-        )
-        try:
-            return parse_json_block(raw)
-        except (json.JSONDecodeError, ValueError) as exc:
-            last_error = exc
-            ilog(f"[otis] unreadable JSON (attempt {attempt + 1}): {exc} | start of reply: {raw[:200]!r}")
-    raise RuntimeError("Otis got in a muddle. Please press the button again.") from last_error
+def call_json(prompt_text, task_key, models=None, temperature=0.55, budget=None, valid=None):
+    """Ask for JSON. If a model's answer can't be read or repaired, the next model is asked.
+    budget: the most seconds to spend in total.
+    valid: optional test of the answer. If it returns False, the next model is asked."""
+    found = {}
+
+    def check(raw):
+        data = parse_json_block(raw)
+        if valid and not valid(data):
+            raise ValueError("the answer has parts missing")
+        found["data"] = data
+
+    call_openrouter(
+        [
+            {"role": "system", "content": JSON_SYSTEM_PROMPT},
+            {"role": "user", "content": prompt_text},
+        ],
+        models=models or FREE_TEXT_MODELS,
+        max_tokens=MAX_TOKENS[task_key],
+        temperature=temperature,
+        timeout=MARK_TIMEOUT if task_key == "mark" else None,
+        budget=budget,
+        check=check,
+    )
+    return found["data"]
+
+
+def usable_marking(data):
+    """A marking must have real scores. Without this, a reply with none was shown to the child as 0 out of 25."""
+    if not isinstance(data, dict):
+        return False
+    if check_model_flags(data):
+        return True                       # a care or safety flag always counts, with or without scores
+    scores = data.get("scores")
+    return isinstance(scores, dict) and all(str(scores.get(k, "")).strip() for k in ("Wc", "Wv", "Wg", "Ws", "Ww"))
 
 
 def friendly_error(exc):
@@ -1990,9 +2069,9 @@ elif nav == NAV_ARENA:
                 st.session_state.pop("last_marking", None)
                 _log_care(blocked, "Marking Arena")
             else:
-                marking_error = None
+                marking_error = result = None
                 with st.status("🦉 Otis is reading your work carefully...", expanded=True) as marking_status:
-                    st.write("This can take up to a minute, so please keep this page open.")
+                    st.write("This can take a minute or two, so please keep this page open.")
                     st.caption(random.choice(MARKING_TIPS))
                     try:
                         result = call_json(
@@ -2008,10 +2087,9 @@ elif nav == NAV_ARENA:
                             ),
                             "mark",
                             temperature=0.3,
-                            budget=120,
+                            budget=150,
+                            valid=usable_marking,
                         )
-                        if not isinstance(result, dict):
-                            raise ValueError("The marker did not return a usable answer.")
                         flag = check_model_flags(result)
                         if flag and not (flag.status == "care" and is_overridden("arena", writing_text)):
                             set_block("arena", flag, writing_text)
@@ -2119,12 +2197,17 @@ elif nav == NAV_ARENA:
                                 award_xp(10, "📈 Rewriter")   # a new personal best on a piece written before
                     except Exception as exc:
                         ilog(f"[otis] marking failed: {exc}\n{traceback.format_exc()}")
-                        marking_error = exc
+                        # If the marks were already worked out, a problem while saving must not hide them from the child.
+                        if result is None or st.session_state.get("last_marking") is not result:
+                            marking_error = exc
+                    if marking_error is not None:
                         marking_status.update(label="Otis had trouble marking this one", state="error", expanded=False)
                     else:
                         marking_status.update(label="✅ Otis has finished reading your work!", state="complete", expanded=False)
                 if marking_error is not None:
                     st.error("Otis had trouble marking this one. Your writing is still in the box, so please try again in a moment.")
+                    if getattr(marking_error, "reason", ""):
+                        st.caption(f"For grown-ups: {marking_error.reason}")
                     show_debug_error(marking_error)
 
     render_block("arena")
