@@ -245,9 +245,10 @@ def alert_adult(profile, check, section):
             return "recent"
         sent[check.category] = time.time()
         profile = profile or {}
+        who = "nickname on the Try Otis page, parent's email:" if str(profile.get("student_id") or "").startswith("try-") else "signs in as"
         lines = [
             "A care message was just shown to a child using The Writing Adventure. Please check on them.",
-            f"Child: {profile.get('display_name') or 'unknown'} (signs in as {profile.get('email') or profile.get('student_id') or 'unknown'})",
+            f"Child: {profile.get('display_name') or 'unknown'} ({who} {profile.get('email') or profile.get('student_id') or 'unknown'})",
             f"Why: {CATEGORY_TEXT.get(check.category, 'The writing may describe something worrying.')}",
             f"Where: {section}, {datetime.now(timezone.utc).strftime('%d %b %Y %H:%M')} UTC",
             "This is an automatic check, so it may be a made-up story. The writing itself is not included.",

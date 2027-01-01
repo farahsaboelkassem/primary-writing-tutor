@@ -89,6 +89,7 @@ from session_store import (
 from writing_book import growth_line, render_book_note, render_writing_book, save_attempt, send_to_arena
 from writing_store import save_marked, save_part
 import check_marks
+import try_otis
 from safeguarding import (
     WELLBEING_MARKER, Check, alert_adult, blocked_for, check_model_flags, clear_block, is_overridden, render_block, set_block, take_force,
 )
@@ -139,17 +140,23 @@ if check_marks.wanted():
     check_marks.render_check_marks(get_db())
     st.stop()
 
-if not profile:
-    profile = resume_session()
+# The teaser page: the Marking Arena only, for invited children (see try_otis.py). It has its own way in, further down.
+teaser = try_otis.wanted()
+if not teaser:
+    if try_otis.is_guest(profile):      # an invited child's page never opens the full app
+        st.session_state.pop("student_profile", None)
+        profile = None
+    if not profile:
+        profile = resume_session()
 
-if not profile:
-    render_auth_page()
-    st.stop()
+    if not profile:
+        render_auth_page()
+        st.stop()
 
-# Stay signed in after a refresh, and put back any work in progress.
-ensure_session(profile["student_id"])
-remember_browser()
-restore_state(profile["student_id"])
+    # Stay signed in after a refresh, and put back any work in progress.
+    ensure_session(profile["student_id"])
+    remember_browser()
+    restore_state(profile["student_id"])
 
 # ------------------------------------------------------------------
 # Theme: shared look + one atmosphere (background universe) per section
@@ -721,6 +728,13 @@ def universe_css_for(nav_choice):
 
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
+if teaser:
+    st.markdown(universe_css_for(NAV_ARENA), unsafe_allow_html=True)
+    profile = try_otis.enter(get_db())
+    if not profile:
+        st.stop()
+    restore_state(profile["student_id"])
+
 # ------------------------------------------------------------------
 # AI Provider Configuration & Model Routing
 # ------------------------------------------------------------------
@@ -916,6 +930,8 @@ def _build_attempt_targets(models=None):
     if or_key:
         requested = list(models or FREE_TEXT_MODELS)
         allowed = free_only(requested)
+        if teaser:          # the random router can pick a model that trains on what it is sent
+            requested = allowed = [m for m in allowed if m != FREE_ROUTER]
         for skipped in set(requested) - set(allowed):
             print(f"[otis] refused to use non-free model: {skipped}")
         for m in allowed:
@@ -927,7 +943,7 @@ def _build_attempt_targets(models=None):
                 "or_headers": True,
             })
 
-    if not is_vision:
+    if not is_vision and not teaser:
         groq_key = get_secret("GROQ_API_KEY")
         if groq_key:
             targets.append({
@@ -1570,45 +1586,49 @@ init_state()
 if st.session_state.get("xp_synced_for") != profile["student_id"]:
     st.session_state["xp"] = int(profile.get("xp_points") or 0)
     st.session_state["xp_synced_for"] = profile["student_id"]
-with st.sidebar:
-    st.markdown(f"**Student:** {profile['display_name']}")
-    if st.button("Sign Out", use_container_width=True):
-        end_session()
-        sign_out_student()
-        st.rerun()
-
-    st.divider()
-
-    st.markdown("## 🦉 Writer Profile")
-    student_name = st.text_input(
-        "Your Name",
-        value=st.session_state["student_name"],
-        placeholder="e.g., Maya or Leo",
-    )
-    if student_name != st.session_state["student_name"]:
-        st.session_state["student_name"] = student_name
-
-    # Older accounts saved "Grades 1-3" or "Grades 4-6". Move them to the closest new stage, then ask once.
-    st.session_state["age_band"] = normalise_band(st.session_state["age_band"])
-    age_band = st.selectbox(
-        "Your School Stage",
-        AGE_BANDS,
-        index=AGE_BANDS.index(st.session_state["age_band"]),
-        on_change=lambda: st.session_state.update(stage_confirmed=True),
-    )
-    st.session_state["age_band"] = age_band
-    if not st.session_state.get("stage_confirmed"):
-        st.info(f"Are you in **{age_band}**? If not, pick your grades above.")
-        if st.button("✅ Yes, that's me", key="stage_confirm_btn", use_container_width=True):
-            st.session_state["stage_confirmed"] = True
+if teaser:
+    nav = NAV_ARENA
+    age_band = st.session_state["age_band"] = normalise_band(profile.get("grade_level"))
+else:
+    with st.sidebar:
+        st.markdown(f"**Student:** {profile['display_name']}")
+        if st.button("Sign Out", use_container_width=True):
+            end_session()
+            sign_out_student()
             st.rerun()
 
-    xp_panel = st.empty()  # filled in at the very end of the page, so it always shows the latest XP
+        st.divider()
 
-    st.markdown("---")
-    apply_pending_nav()
-    drop_invalid_choice("nav_choice", NAV_OPTIONS)
-    nav = st.radio("Choose Your Adventure", NAV_OPTIONS, key="nav_choice")
+        st.markdown("## 🦉 Writer Profile")
+        student_name = st.text_input(
+            "Your Name",
+            value=st.session_state["student_name"],
+            placeholder="e.g., Maya or Leo",
+        )
+        if student_name != st.session_state["student_name"]:
+            st.session_state["student_name"] = student_name
+
+        # Older accounts saved "Grades 1-3" or "Grades 4-6". Move them to the closest new stage, then ask once.
+        st.session_state["age_band"] = normalise_band(st.session_state["age_band"])
+        age_band = st.selectbox(
+            "Your School Stage",
+            AGE_BANDS,
+            index=AGE_BANDS.index(st.session_state["age_band"]),
+            on_change=lambda: st.session_state.update(stage_confirmed=True),
+        )
+        st.session_state["age_band"] = age_band
+        if not st.session_state.get("stage_confirmed"):
+            st.info(f"Are you in **{age_band}**? If not, pick your grades above.")
+            if st.button("✅ Yes, that's me", key="stage_confirm_btn", use_container_width=True):
+                st.session_state["stage_confirmed"] = True
+                st.rerun()
+
+        xp_panel = st.empty()  # filled in at the very end of the page, so it always shows the latest XP
+
+        st.markdown("---")
+        apply_pending_nav()
+        drop_invalid_choice("nav_choice", NAV_OPTIONS)
+        nav = st.radio("Choose Your Adventure", NAV_OPTIONS, key="nav_choice")
 
 st.markdown(universe_css_for(nav), unsafe_allow_html=True)
 
@@ -1629,12 +1649,13 @@ st.markdown(
 )
 
 # Otis waits in the lower right corner of the screen. Keep this out of the sidebar, or he slides away with the menu.
-render_otis_mascot(
-    nav, go_to,
-    student_name=st.session_state.get("student_name", ""),
-    xp=int(st.session_state.get("xp", 0)),
-    last_marking=st.session_state.get("last_marking"),
-)
+if not teaser:          # his buttons lead to the other sections
+    render_otis_mascot(
+        nav, go_to,
+        student_name=st.session_state.get("student_name", ""),
+        xp=int(st.session_state.get("xp", 0)),
+        last_marking=st.session_state.get("last_marking"),
+    )
 
 # ==================================================================
 # VIEW 1: THE WRITING DOJO (Step-by-step guided builder)
@@ -1982,7 +2003,7 @@ elif nav == NAV_DOJO:
 # ==================================================================
 elif nav == NAV_ARENA:
     render_otis_bubble(
-        "Type, paste, or snap photos of your handwritten work! I'll tell you what is great, "
+        ("Type or paste your writing! " if teaser else "Type, paste, or snap photos of your handwritten work! ") + "I'll tell you what is great, "
         "what to try next, and show you how your writing skills are growing."
     )
 
@@ -1999,7 +2020,7 @@ elif nav == NAV_ARENA:
 
     arena_prompt = st.text_input(
         "Title or writing prompt (optional)", key="arena_prompt", max_chars=120,
-        placeholder="e.g., The Lost Dragon. Use the same title again later to see how much you have improved!",
+        placeholder="e.g., The Lost Dragon" + ("" if teaser else ". Use the same title again later to see how much you have improved!"),
     )
 
     rubric_key = "Fiction (Story)" if arena_genre == "Fiction" else "Non-Fiction"
@@ -2016,25 +2037,26 @@ elif nav == NAV_ARENA:
     with st.expander("📋 View the 25-Mark Rubric"):
         st.text(RUBRICS[rubric_key]["text"])
 
-    with st.expander("📸 Snap & Transcribe Handwritten Work (Optional)"):
-        st.caption("Upload clear photos of handwritten pages in order. Handwriting is copied faithfully without auto-correcting spelling.")
-        photos = st.file_uploader(
-            "Choose page photo(s)",
-            type=["png", "jpg", "jpeg", "webp"],
-            accept_multiple_files=True,
-        )
-        if photos and st.button("🔍 Transcribe My Handwriting"):
-            with st.spinner("Reading your handwriting carefully..."):
-                try:
-                    transcript = transcribe_handwriting(photos)
-                    st.session_state["arena_text"] = transcript
-                    award_xp(10)
-                    st.success("Handwriting transcribed below! Check it and click Mark My Writing.")
-                except Exception as exc:
-                    print(f"[otis] transcription failed: {exc}")
-                    st.error("Otis couldn't read those photos. Try a clearer, well-lit photo.")
+    if not teaser:          # parents agreed to typed writing only: no photos and no microphone
+        with st.expander("📸 Snap & Transcribe Handwritten Work (Optional)"):
+            st.caption("Upload clear photos of handwritten pages in order. Handwriting is copied faithfully without auto-correcting spelling.")
+            photos = st.file_uploader(
+                "Choose page photo(s)",
+                type=["png", "jpg", "jpeg", "webp"],
+                accept_multiple_files=True,
+            )
+            if photos and st.button("🔍 Transcribe My Handwriting"):
+                with st.spinner("Reading your handwriting carefully..."):
+                    try:
+                        transcript = transcribe_handwriting(photos)
+                        st.session_state["arena_text"] = transcript
+                        award_xp(10)
+                        st.success("Handwriting transcribed below! Check it and click Mark My Writing.")
+                    except Exception as exc:
+                        print(f"[otis] transcription failed: {exc}")
+                        st.error("Otis couldn't read those photos. Try a clearer, well-lit photo.")
 
-    spoken = dictation_button("arena")
+    spoken = None if teaser else dictation_button("arena")
     if spoken:
         st.session_state["arena_text"] = join_text(st.session_state.get("arena_text", ""), spoken)
     writing_text = st.text_area(
@@ -2065,6 +2087,8 @@ elif nav == NAV_ARENA:
             if blocked:
                 st.session_state.pop("last_marking", None)
                 _log_care(blocked, "Marking Arena")
+            elif teaser and not try_otis.marks_left(profile):
+                st.info("🌙 That's all Otis can mark for you today. Your writing is saved here, so come back tomorrow!")
             else:
                 marking_error = result = None
                 with st.status("🦉 Otis is reading your work carefully...", expanded=True) as marking_status:
@@ -2119,6 +2143,8 @@ elif nav == NAV_ARENA:
                             st.session_state["vc_text"] = writing_text
                             result["vocab_pending"] = True
                             st.session_state["last_marking"] = result
+                            if teaser:
+                                try_otis.count_mark(get_db(), profile)
 
                             summary_fb = (
                                 f"Strengths: {result.get('strengths', '')} | "
@@ -2167,18 +2193,19 @@ elif nav == NAV_ARENA:
                                     "word_count": int(wc),
                                     "band": str(result.get("band", "") or ""),
                                     "marked_by": marked_by,
-                                    "feedback": summary_fb[:4000],
+                                    "feedback": "" if teaser else summary_fb[:4000],   # it can quote the writing
                                 },
                             )
 
                             # Keep the piece in the child's Writing Book (only writing that passed every check gets here).
-                            book = save_attempt(
+                            book = {} if teaser else save_attempt(
                                 get_db(), profile["student_id"], title=arena_prompt, prompt_text=arena_prompt,
                                 genre=str(arena_genre), subgenre=str(arena_subgenre or ""), text=writing_text, result=result,
                             )
                             # The record used to track progress and common weak spots (see writing_store.py).
                             # Not kept when a care message was shown, even if the child said it was a story.
-                            if not is_overridden("arena", writing_text):
+                            # On the teaser page, only kept when the parent said Otis may learn from it.
+                            if not is_overridden("arena", writing_text) and (not teaser or profile["keeps_writing"]):
                                 save_marked(
                                     get_db(), profile["student_id"], title=arena_prompt, genre=arena_genre,
                                     subgenre=arena_subgenre or rubric_key, age_band=age_band, text=writing_text, result=result,
@@ -2213,7 +2240,9 @@ elif nav == NAV_ARENA:
         render_dice_bonus(res.get("dice_bonus"))
         render_book_note(res)
 
-        if "next_steps" in res:
+        if teaser:
+            pass                # next steps lead to lessons that are only in the full app
+        elif "next_steps" in res:
             render_next_steps(res, profile["student_id"], get_db())
         elif st.button("🧭 Suggest my next steps", key="arena_next_steps_btn", use_container_width=True):
             with st.spinner("Otis is choosing your next steps..."):
@@ -2257,7 +2286,7 @@ elif nav == NAV_ARENA:
             res.pop("vocab_pending", None)
             st.session_state["last_marking"] = res
 
-        if render_vocab_coach(res, genre=str(res.get("subgenre") or "").split("::")[0], award_xp=award_xp):
+        if render_vocab_coach(res, genre=str(res.get("subgenre") or "").split("::")[0], award_xp=award_xp, full_app=not teaser):
             res["vocab_pending"] = True
             st.session_state["last_marking"] = res
             st.rerun()
@@ -2458,6 +2487,11 @@ elif nav == NAV_SETTINGS:
 
 else:
     st.warning(f"No page is connected to the menu item '{nav}' yet.")
+
+if teaser:
+    try_otis.coming_soon(get_db(), in_arena=True)
+    autosave_state(profile["student_id"])
+    st.stop()
 
 with xp_panel.container():
     live_xp = int(st.session_state["xp"])

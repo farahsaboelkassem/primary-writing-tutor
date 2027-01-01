@@ -258,17 +258,26 @@ def coach_rows(coach, genre):
     return rows
 
 
-def render_vocab_coach(res, genre, award_xp=None, key_prefix="arena"):
-    """Show the upgrades. Returns True if the child asked Otis to look again (offered when the AI could not answer)."""
+def render_vocab_coach(res, genre, award_xp=None, key_prefix="arena", full_app=True):
+    """Show the upgrades. Returns True if the child asked Otis to look again (offered when the AI could not answer).
+    full_app=False (the Try Otis page): no word list to add to, and no extra AI requests."""
     coach = res.get("vocab_coach")
     if not isinstance(coach, dict) or not isinstance(coach.get("upgrades"), list):
         return False                      # nothing yet, or a piece marked before this version
     st.markdown("### 🔑 Make your own writing stronger")
     if coach["upgrades"]:
-        st.caption("Otis found these places in your writing. Try them in your next draft, and tap ➕ to keep one in your word list.")
+        st.caption("Otis found these places in your writing. Try them in your next draft"
+                   + (", and tap ➕ to keep one in your word list." if full_app else "."))
     elif not coach.get("backup"):
-        st.info("Your word choices were strong this time. Keep collecting new words in the Vocabulary Vault!")
+        st.info("Your word choices were strong this time." + (" Keep collecting new words in the Vocabulary Vault!" if full_app else ""))
     rows = coach_rows(coach, genre)
+    if not full_app:
+        for r in rows:
+            with st.container(border=True):
+                st.markdown(f"**{html.escape(r['text'])}**")
+                st.text(r["meaning"])        # st.text: a child's words are never read as formatting
+                st.text(r["example"])
+        return False
     try:
         from vocabulary_vault import render_suggestion_table
 
