@@ -18,13 +18,27 @@ import streamlit as st
 
 import check_marks
 import question_bank
+import reading_data
 import sentence_powerup
+import spelling_ducks
+import writing_madlib
 from lesson_catalog import lesson_index
+from reading_content import SKILL_BY_ID
 from sentence_linking_arena import _deterministic_rewrite_check
 
 PAGE = "new-content"
 PER_PAGE = 5
 LEVELS = {"lower": "Younger (Grades 1-4)", "upper": "Older (Grades 3-6)"}     # Grades 3-4 see both, see stages.py
+LABELS = {**LEVELS, "both": "Everyone", "all": "Everyone", "All": "Everyone", "setting_relic": "Place or object", "scifi": "Science fiction",
+          "mcq": "Pick an answer", "short": "Type an answer", "chip": "Pick a word"}
+STORY_GENRES = ("Adventure", "Fantasy", "Realistic Fiction", "Fables", "Myths and Legends", "Traditional Tales / Fairy Tales", "Science Fiction",
+                "Texts with Dilemmas")
+FACT_GENRES = ("Instructional Writing", "Non-chronological Report", "Explanatory", "News Report", "Diary", "Friendly Letter", "Formal Letter",
+               "Personal Recount", "Biography", "Autobiography", "Persuasive Writing", "Discussion (Balanced Argument)", "Opinion Piece")
+VAULT_GENRES = ("General", "Adventure", "Fantasy", "Realistic Fiction", "Science Fiction", "Describing a Setting", "Describing a Character",
+                "Writing Dialogue", "News Report", "Persuasive Writing", "Discussion (Balanced Argument)", "Instructional Writing",
+                "Non-chronological Report")
+DUCK_SOUND, DUCK_HOMOPHONES = "Sound spellings", "Homophones"
 SLOTS = (("Opener", "An opener tells the reader when, where or how before the main action starts."),
          ("Describing words", "Detail words help the reader see exactly who or what is in the sentence."),
          ("Action word", "A strong verb shows how something moved or sounded, so one word does the work of many."))
@@ -158,8 +172,181 @@ def _question_problems(p):
         yield "The app can't read this question."
 
 
-# Fields: name -> (label, type). "text", "list" (one per line), "number", "yesno", or a tuple of choices. A "?" on the end means it can be empty.
+def _reading_row(p, n):
+    return {"text_id": f"p-{p['skill']}-{p['level']}-w{n}", "use": "practice", "skill_id": p["skill"], "band": p["level"], "title": p["title"],
+            "genre": p["genre"], "subgenre": p["text_type"], "body": p["body"], "active": True}
+
+
+def _reading_questions(p, n):
+    """The text's three questions, as rows for reading_questions."""
+    rows, text_id = [], _reading_row(p, n)["text_id"]
+    for i in (1, 2, 3):
+        pick = p[f"q{i}_type"] == "mcq"
+        options = [p[f"q{i}_answer"], *p[f"q{i}_wrong"]] if pick else []
+        random.Random(n * 10 + i).shuffle(options)           # the app shows them in this order
+        rows.append({"question_id": f"{text_id}-q{i}", "text_id": text_id, "position": i, "skill_id": p["skill"], "question_type": p[f"q{i}_type"],
+                     "question": p[f"q{i}"], "marks": p[f"q{i}_marks"], "level": i, "options": options, "answer": p[f"q{i}_answer"],
+                     "accept_keywords": [] if pick else p[f"q{i}_keywords"], "active": True})
+    return rows
+
+
+def _reading_problems(p):
+    if _repeats([p["q1"], p["q2"], p["q3"]]):
+        yield "The three questions must be different."
+    for i, row in enumerate(_reading_questions(p, 0), 1):
+        answer, wrong, words = p[f"q{i}_answer"], p[f"q{i}_wrong"], p[f"q{i}_keywords"]
+        if p[f"q{i}_type"] == "mcq" and (len(wrong) != 3 or _repeats([answer, *wrong])):
+            yield f"Question {i} needs 3 wrong answers, all different from the right one."
+        if p[f"q{i}_type"] == "short" and not (words and any(w.casefold() in answer.casefold() for w in words)):
+            yield f"Question {i} needs key words, and the right answer must use at least one of them."
+        if p[f"q{i}_marks"] not in (1, 2):
+            yield f"Question {i} must be worth 1 or 2 marks."
+        if reading_data._build_question(row)[0] is None:
+            yield f"The app can't read question {i}."
+
+
+def _examples(p):
+    """Each example is written as: word | syl-la-bles | clue"""
+    return [dict(zip(("word", "syllables", "cue"), (x.strip() for x in e.split("|")))) for e in p["examples"]]
+
+
+def _lesson_row(p, _n):
+    return {"lesson_id": f"W_L{p['number']}", "lesson_number": p["number"], "rule_codes": [p["rule_name"]], "grade_band": p["level"],
+            "target_grade": p["grades"], "title": p["title"], "rule_statement": p["rule"], "otis_tip": p["tip"], "say_to_spell_examples": _examples(p),
+            "exceptions_note": p["exceptions"] or None, "dialect_note": p["uk_us"] or None, "sort_order": p["number"]}
+
+
+def _lesson_problems(p):
+    if p["number"] < 25:
+        yield "Lessons 1 to 24 are already in the app. Use the next free number."
+    if not 4 <= len(p["examples"]) <= 6 or any(len(e) != 3 or not all(e.values()) for e in _examples(p)):
+        yield "It needs 4 to 6 words, each written as: word | syl-la-bles | clue."
+    else:
+        if _repeats([e["word"] for e in _examples(p)]):
+            yield "The words must all be different."
+        for e in _examples(p):
+            if re.sub("[^a-z]", "", e["syllables"].casefold()) != re.sub("[^a-z]", "", e["word"].casefold()):
+                yield f"The chunks don't spell {e['word']}."
+
+
+def _spelling_word_row(p, n):
+    return {"question_id": f"W_Q{n}", "lesson_id": p["lesson_id"], "question_type": "fill_blank", "prompt": p["sentence"], "options": [],
+            "correct_answer": p["word"], "xp_value": 5}
+
+
+def _spelling_word_problems(p):
+    if not re.fullmatch(r"[A-Za-z]+(['’-][A-Za-z]+)*", p["word"]):
+        yield "It must be one word."
+    if p["sentence"].count("___") != 1 or p["word"].casefold() in re.findall(r"[a-z'’-]+", p["sentence"].casefold()):
+        yield "The sentence needs one gap, written as ___, and can't show the word."
+
+
+def _phonogram_row(p, n):
+    return {"phonogram_id": f"PH_W{n}", "symbol": p["letters"], "category": p["category"], "sounds": p["sounds"], "sample_words": p["words"],
+            "spelling_aid": p["tip"], "grade_band": p["level"], "sort_order": 1000 + n}
+
+
+def _phonogram_problems(p):
+    if p["letters"] != p["letters"].lower() or not p["letters"].isalpha():
+        yield "The letters must be lower case, with nothing else."
+    if len(p["sounds"]) != len(p["words"]):
+        yield "Each sound needs one example word, in the same order."
+    if not all(re.fullmatch(r"/[^/]+/", s) for s in p["sounds"]):
+        yield "Write each sound between slashes, like /sh/."
+    if not all(p["letters"] in w.lower() for w in p["words"]):
+        yield "Every example word must contain the letters."
+
+
+def _vault_row(p, n):
+    return {"item_code": f"W{n}", "item_type": p["type"], "genre": p["genre"], "level": p["level"], "term": p["term"], "meaning": p["meaning"],
+            "example_sentence": p["example"], "active": True}
+
+
+def _vault_problems(p):
+    if p["term"].rstrip(",:").casefold() not in p["example"].casefold():
+        yield "The example must use the word or phrase exactly."
+
+
+def _dice_row(p, n):
+    return {"id": f"vocab_w{n}", "word": p["word"], "genre": p["genre"], "category": p["category"], "band": p["level"], "definition": p["meaning"],
+            "sensory_detail": p["detail"], "example_sentence": p["example"], "active": True}
+
+
+def _dice_problems(p):
+    if p["word"] != p["word"].lower():
+        yield "The word must be in lower case."
+    if p["word"][:-1] not in p["example"].casefold():       # lets "glide" match "gliding"
+        yield "The example must use the word."
+
+
+def _madlib_row(p, _n):
+    return {"world": "Fiction" if p["genre"] in STORY_GENRES else "Non-Fiction", "genre": p["genre"], "title": p["title"], "topic": p["topic"],
+            "age_band": p["level"], "template": f"# {p['title']}\n\n{p['body']}", "focus": p["focus"], "sort_order": 100, "active": True,
+            "intro": "Read the whole model text first. Then fill each numbered gap: pick the best word where there are choices, "
+                     "or type a word of your own."}
+
+
+def _madlib_problems(p):
+    text, gaps = writing_madlib.prepare(p["body"])
+    if not 6 <= len(gaps) <= 14 or len(gaps) != p["body"].count("{{"):
+        yield "It needs 6 to 14 gaps, each written as {{Kind|right answers|wrong answers|hint}}."
+    if "{" in text or "}" in text:
+        yield "One of the gaps isn't closed properly."
+    if p["body"].startswith("# "):
+        yield "Leave the title out of the text. The app adds it."
+    for i, g in enumerate(gaps, 1):
+        if g["mode"] == "choice" and (len(g["options"]) < 2 or _repeats([*g["answers"], *g["options"]])):
+            yield f"Gap {i} needs 2 or more wrong answers, all different from the right ones."
+        if g["mode"] == "free" and (len(g["answers"]) < 3 or not g["hint"]):
+            yield f"Gap {i} is typed, so it needs 3 or more model words and a hint."
+
+
+def _duck_row(p, _n):
+    wrong = [*p["wrong"], None][:3]
+    return {"category": p["category"], "level": p["level"], "sound": p["sound"] or None, "sentence": p["sentence"], "answer": p["answer"],
+            "wrong1": wrong[0], "wrong2": wrong[1], "wrong3": wrong[2] if len(wrong) > 2 else None, "hint": p["hint"]}
+
+
+def _duck_problems(p):
+    if not 2 <= len(p["wrong"]) <= 3:
+        yield "It needs 2 or 3 wrong spellings."
+        return
+    if _repeats([p["answer"], *p["wrong"]]):
+        yield "The answer and the wrong spellings must all be different."
+    if p["category"] == DUCK_SOUND and not p["sound"]:
+        yield "Say which sound it practises."
+    if p["sentence"].count("___") != 1:
+        yield "The sentence needs one gap, written as ___."
+    elif spelling_ducks._validate([_duck_row(p, 0)], None)[1]:
+        yield "The game can't read this one."
+
+
+def _game_word_row(p, _n):
+    return {"word": p["word"], "category": p["category"], "band": p["level"], "level": p["difficulty"], "points": 10 * p["difficulty"], "hint": p["hint"]}
+
+
+def _game_word_problems(p):
+    if p["difficulty"] not in (1, 2, 3):
+        yield "Difficulty must be 1, 2 or 3."
+    if not re.fullmatch(r"[a-z]+( [a-z]+)*", p["word"]):
+        yield "Use lower-case letters only."
+    if p["word"] in p["hint"].casefold():
+        yield "The hint gives the word away."
+
+
+# Fields: name -> (label, type). "text", "long" (keeps its paragraphs), "list" (one per line), "number", "yesno", or a tuple of choices. A "?" on the end means it can be empty.
 LEVEL = ("Level", tuple(LEVELS))
+ANY_LEVEL = ("Level", (*LEVELS, "both"))
+
+
+def _q_fields(i):
+    return {f"q{i}": (f"Question {i}", "text"), f"q{i}_type": (f"Question {i}: how they answer", ("mcq", "short")),
+            f"q{i}_answer": (f"Question {i}: right answer", "text"), f"q{i}_wrong": (f"Question {i}: wrong answers, one per line", "list?"),
+            f"q{i}_keywords": (f"Question {i}: key words to accept, one per line", "list?"), f"q{i}_marks": (f"Question {i}: marks", "number")}
+
+
+# "key" is the column (or columns) that tell two rows apart. "once" is what the app must never have two of. "more" adds
+# rows to a second table.
 KINDS = {
     "clue_hunter": {
         "label": "Clue Hunter", "key": "item_code", "row": _clue_row, "problems": _clue_problems, "same": ("sentences",),
@@ -180,7 +367,7 @@ KINDS = {
                    "point_weak": ("Weak point", "text"), "evidence_weak": ("Weak evidence", "text"), "explanation_weak": ("Weak explanation", "text"),
                    "link_weak": ("Weak link", "text"), "tip": ("Otis's tip", "text")}},
     "sentence_powerup": {
-        "label": "Power-Up Sentences", "key": "template", "row": _power_row, "problems": _power_problems, "same": ("template",),
+        "label": "Power-Up Sentences", "key": "template", "row": _power_row, "problems": _power_problems, "same": ("template",), "once": ("template",),
         "fields": {"level": LEVEL, "template": ("Sentence frame", "text"), "good1": ("Strong openers, one per line", "list"), "plain1": ("Plain opener", "text"),
                    "good2": ("Strong describing words, one per line", "list"), "plain2": ("Plain describing words", "text"),
                    "good3": ("Strong action words, one per line", "list"), "plain3": ("Plain action word", "text"), "tip": ("Otis's tip", "text")}},
@@ -197,6 +384,50 @@ KINDS = {
                    "question": ("Question", "text"), "answer": ("Right answer", "text"), "wrong": ("Wrong answers, one per line", "list?"),
                    "also_right": ("Other answers to accept, one per line", "list?"), "explanation": ("Explanation", "text"),
                    "difficulty": ("Difficulty, 1 to 3", "number"), "capitals_count": ("Capitals and full stops matter", "yesno")}},
+    "reading_texts": {
+        "label": "Reading texts and questions", "key": "text_id", "row": _reading_row, "problems": _reading_problems, "same": ("body",), "once": ("title",),
+        "more": ("reading_questions", "question_id", _reading_questions),
+        "fields": {"level": LEVEL, "skill": ("Reading skill", tuple(SKILL_BY_ID)), "genre": ("Genre", reading_data.GENRES), "text_type": ("Kind of text", "text"),
+                   "title": ("Title", "text"), "body": ("Text", "long"), **_q_fields(1), **_q_fields(2), **_q_fields(3)}},
+    "spelling_lessons": {
+        "label": "Spelling lessons", "key": "lesson_id", "row": _lesson_row, "problems": _lesson_problems, "same": ("title",), "once": ("lesson_id",),
+        "fields": {"level": LEVEL, "number": ("Lesson number", "number"), "grades": ("Grades", ("G1-G2", "G2-G3", "G3-G4", "G4-G5", "G5-G6")),
+                   "title": ("Title", "text"), "rule_name": ("Short name of the rule", "text"), "rule": ("Rule", "text"), "tip": ("Otis's tip", "text"),
+                   "examples": ("Words to practise (word | chunks | clue), one per line", "list"), "exceptions": ("Exceptions", "text?"),
+                   "uk_us": ("UK and US spelling", "text?")}},
+    "spelling_questions": {
+        "label": "Spelling words", "key": "question_id", "row": _spelling_word_row, "problems": _spelling_word_problems, "same": ("lesson_id", "word"),
+        "once": ("lesson_id", "correct_answer"),
+        "fields": {"lesson_id": ("Spelling lesson code", "text"), "word": ("Word", "text"), "sentence": ("Sentence with a gap (___)", "text")}},
+    "phonograms": {
+        "label": "Phonogram cards", "key": "phonogram_id", "row": _phonogram_row, "problems": _phonogram_problems, "same": ("letters",), "once": ("symbol",),
+        "fields": {"level": ANY_LEVEL, "letters": ("Letters", "text"), "category": ("Kind", ("single_letter", "multi_letter", "advanced")),
+                   "sounds": ("Sounds, one per line", "list"), "words": ("Example words, one per line", "list"), "tip": ("Spelling tip", "text")}},
+    "vault_items": {
+        "label": "Vocabulary Vault", "key": "item_code", "row": _vault_row, "problems": _vault_problems, "same": ("genre", "term"), "once": ("genre", "term"),
+        "fields": {"level": ANY_LEVEL, "genre": ("Genre", VAULT_GENRES), "type": ("Word or phrase", ("word", "phrase")), "term": ("Word or phrase to learn", "text"),
+                   "meaning": ("Meaning", "text"), "example": ("Example", "text")}},
+    "story_dice_vocab": {
+        "label": "Story Dice", "key": "id", "row": _dice_row, "problems": _dice_problems, "same": ("genre", "word"), "once": ("genre", "word"),
+        "fields": {"level": LEVEL, "genre": ("Genre", ("adventure", "fantasy", "mystery", "mythology", "scifi")),
+                   "category": ("Which die", ("character", "setting_relic", "verb")), "word": ("Word", "text"), "meaning": ("Meaning", "text"),
+                   "detail": ("Detail for the senses", "text"), "example": ("Example", "text")}},
+    "writing_madlibs": {
+        "label": "Fill the Gaps texts", "key": "genre,title,age_band", "row": _madlib_row, "problems": _madlib_problems, "same": ("genre", "title"),
+        "once": ("genre", "title"),
+        "fields": {"level": ("Level", ("All", "Lower Primary", "Upper Primary")), "genre": ("Genre", STORY_GENRES + FACT_GENRES), "title": ("Title", "text"),
+                   "topic": ("Topic", "text"), "focus": ("What it practises", "text"), "body": ("Text with gaps", "long")}},
+    "spelling_ducks": {
+        "label": "Spelling Ducks", "key": "sentence,answer", "row": _duck_row, "problems": _duck_problems, "same": ("sentence", "answer"),
+        "once": ("sentence", "answer"),
+        "fields": {"level": ("Level", ("all", *LEVELS)), "category": ("Kind", (DUCK_HOMOPHONES, DUCK_SOUND)), "sound": ("Sound", "text?"),
+                   "sentence": ("Sentence with a gap (___)", "text"), "answer": ("Right answer", "text"), "wrong": ("Wrong spellings, one per line", "list"),
+                   "hint": ("Hint", "text")}},
+    "game_words": {
+        "label": "Game Arena words", "key": "word,category", "row": _game_word_row, "problems": _game_word_problems, "same": ("word",), "once": ("word",),
+        "fields": {"level": ANY_LEVEL, "category": ("Kind", ("Describing words", "Powerful verbs", "Feelings", "Settings", "Connectives", "Key phrases",
+                                                             "Non-fiction words", "Tricky spellings")),
+                   "word": ("Word or phrase", "text"), "hint": ("Hint", "text"), "difficulty": ("Difficulty, 1 to 3", "number")}},
 }
 
 
@@ -205,9 +436,10 @@ def tidy(kind, payload):
     out, problems = {}, []
     for name, (label, how) in KINDS[kind]["fields"].items():
         v, optional = payload.get(name), str(how).endswith("?")
+        how = how.rstrip("?") if isinstance(how, str) else how
         if isinstance(how, tuple):
             ok = v in how
-        elif how.startswith("list"):
+        elif how == "list":
             v = [" ".join(str(x).split()) for x in v if str(x).strip()] if isinstance(v, list) else []
             ok = bool(v) or optional
         elif how == "number":
@@ -215,9 +447,12 @@ def tidy(kind, payload):
             v = int(v) if ok else v
         elif how == "yesno":
             v, ok = v is True, True
+        elif how == "long":
+            v = re.sub(r"\n{3,}", "\n\n", "\n".join(" ".join(x.split()) for x in str(v or "").splitlines())).strip()
+            ok = bool(v)
         else:
             v = " ".join(str(v or "").split())
-            ok = bool(v)
+            ok = bool(v) or optional
         out[name] = v
         if not ok:
             problems.append(f"{label}: missing or not allowed.")
@@ -242,6 +477,12 @@ def _mark(db, draft_id, **changes):
     db.table("content_drafts").update({**changes, "decided_at": datetime.now(timezone.utc).isoformat()}).eq("id", draft_id).execute()
 
 
+def _where(query, row, columns):
+    for c in columns:
+        query = query.eq(c, row[c])
+    return query
+
+
 def approve(db, draft, payload=None):
     """Put the item in the app. Returns the problems (an empty list means it worked). Safe to repeat if it stops halfway."""
     kind = draft["kind"]
@@ -249,11 +490,16 @@ def approve(db, draft, payload=None):
     if problems:
         return problems
     row, key = KINDS[kind]["row"](clean, draft["id"]), KINDS[kind]["key"]
-    if kind == "sentence_powerup":      # the only table keyed on the words themselves, so never write over a sentence already there
-        there = db.table(kind).select("*").eq(key, row[key]).execute().data
-        if there and any(there[0].get(k) != v for k, v in row.items()):
-            return ["The app already has a sentence with this frame."]
+    if KINDS[kind].get("once"):         # never write over, or repeat, something already there
+        there = _where(db.table(kind).select("*"), row, KINDS[kind]["once"]).execute().data
+        numbered = set(key.split(",")).isdisjoint(KINDS[kind]["once"])      # its key comes from the draft, so a retry finds its own row
+        if any(r[key] != row[key] if numbered else any(r.get(k) != v for k, v in row.items()) for r in there):
+            return ["The app already has this one."]
     db.table(kind).upsert(row, on_conflict=key).execute()
+    if "more" in KINDS[kind]:
+        table, more_key, rows = KINDS[kind]["more"]
+        for r in rows(clean, draft["id"]):
+            db.table(table).upsert(r, on_conflict=more_key).execute()
     _mark(db, draft["id"], status="approved", payload=clean)
     return []
 
@@ -264,8 +510,12 @@ def reject(db, draft):
 
 def take_out(db, draft):
     """Remove an approved item from the app."""
-    kind, key = draft["kind"], KINDS[draft["kind"]]["key"]
-    db.table(kind).delete().eq(key, KINDS[kind]["row"](draft["payload"], draft["id"])[key]).execute()
+    kind = KINDS[draft["kind"]]
+    if "more" in kind:
+        table, key, rows = kind["more"]
+        for r in rows(draft["payload"], draft["id"]):
+            db.table(table).delete().eq(key, r[key]).execute()
+    _where(db.table(draft["kind"]).delete(), kind["row"](draft["payload"], draft["id"]), kind["key"].split(",")).execute()
     _mark(db, draft["id"], status="rejected")
 
 
@@ -284,8 +534,8 @@ def _show(kind, p):
         v, label = p.get(name), label.replace(", one per line", "").replace(", one sentence per line", "")
         if v in (None, "", [], False):
             continue
-        if name == "level":
-            v = LEVELS.get(v, v)
+        if how == "long":
+            v = f"\n{v}\n"
         elif name == "lesson":
             v = GYM[v][2] if v in GYM else (lesson_index().get(v) or {}).get("title", v)
         elif isinstance(v, list):
@@ -294,7 +544,7 @@ def _show(kind, p):
         elif v is True:
             v = "Yes"
         elif isinstance(how, tuple) or name in ("mystery", "theme"):
-            v = str(v).replace("_", " ")
+            v = LABELS.get(v) or (SKILL_BY_ID.get(v) or {}).get("name") or str(v).replace("_", " ")
         lines.append(f"{label}: {v}")
     if kind == "sentence_powerup" and not tidy(kind, p)[1]:
         for title, parts in (("Strong version", [p[f"good{i}"][0] for i in (1, 2, 3)]), ("Plain version", [p[f"plain{i}"] for i in (1, 2, 3)])):
@@ -302,6 +552,8 @@ def _show(kind, p):
             for i, part in enumerate(parts, 1):
                 text = text.replace(f"{{s{i}}}", part)
             lines.append(f"{title}: {text[:1].upper() + text[1:]}")
+    if kind == "writing_madlibs":
+        lines.append("Filled in:\n" + writing_madlib.BLANK_RE.sub(lambda m: (m.group(1).split("|") + [""])[1].split("/")[0], p.get("body") or ""))
     st.text("\n".join(lines))
 
 
@@ -311,15 +563,15 @@ def _form(kind, p, draft_id):
         v, key = p.get(name), f"new_{draft_id}_{name}"
         if isinstance(how, tuple):
             new[name] = st.selectbox(label, how, index=how.index(v) if v in how else 0, key=key,
-                                     format_func=lambda o: LEVELS.get(o, GYM[o][2] if o in GYM else str(o).replace("_", " ")))
+                                     format_func=lambda o: LABELS.get(o) or (GYM[o][2] if o in GYM else str(o).replace("_", " ")))
         elif how.startswith("list"):
             new[name] = st.text_area(label, "\n".join(v or []), key=key).splitlines()
         elif how == "number":
-            new[name] = int(st.number_input(label, 1, 20, int(v or 1), key=key))
+            new[name] = int(st.number_input(label, 1, 500, int(v or 1), key=key))
         elif how == "yesno":
             new[name] = st.checkbox(label, bool(v), key=key)
         else:
-            new[name] = st.text_area(label, v or "", key=key, height=68)
+            new[name] = st.text_area(label, v or "", key=key, height=260 if how == "long" else 68)
     return new
 
 

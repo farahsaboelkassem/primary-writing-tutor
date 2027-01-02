@@ -1700,7 +1700,8 @@ def _practice_rounds(lesson, questions):
             add(pw)
     for q in questions or []:
         if q.get("question_type") == "fill_blank":
-            add(q.get("correct_answer"))
+            prompt = str(q.get("prompt") or "")
+            add(q.get("correct_answer"), cue=prompt if " ___" in prompt else "")     # a sentence with a gap makes a good hint
     return rounds
 
 
