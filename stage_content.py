@@ -169,8 +169,8 @@ EARLY_CHECKLISTS = {
         "Block 2: Sub-headline (optional)": ("I wrote one more sentence about the news.",),
         "Block 3: Byline": ("I wrote my name.",),
         "Block 4: Lead Paragraph": ("I said who it is about.", "I said what happened.", "I said where and when."),
-        "Block 5: Main Body": ("I told more about what happened.", "I wrote what someone said.", "I used words like went, saw and was."),
-        "Block 6: Conclusion": ("I said what will happen next.",),
+        "Block 5: Main Body": ("I told more about what happened.", "I wrote a number, like how many.", "I wrote what someone said.", "I said what changed because of it."),
+        "Block 6: Conclusion": ("I said how people feel or what is different now.", "I said what will happen next."),
     },
     "Personal Recount": {
         "Block 1: Title": _TITLE,
