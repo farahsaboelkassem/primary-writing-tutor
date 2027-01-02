@@ -105,7 +105,7 @@ profile = st.session_state.get("student_profile")
 # LOCAL TESTING ONLY: run `DEV_SKIP_LOGIN=1 streamlit run app.py` (Mac/Linux) or
 # `$env:DEV_SKIP_LOGIN=1; streamlit run app.py` (Windows PowerShell) to skip sign-in.
 # It uses an environment variable, so it can never switch on in the deployed app.
-if not profile and os.environ.get("DEV_SKIP_LOGIN") == "1":
+if not profile and not try_otis.stand_alone() and os.environ.get("DEV_SKIP_LOGIN") == "1":
     profile = {
         "student_id": "dev-test-student",
         "display_name": "Test Student",
@@ -126,17 +126,19 @@ def get_db():
         return None
 
 
+# The stand-alone teaser app runs this same file through teaser_app.py and only ever shows the teaser (see try_otis.py).
+teaser = try_otis.stand_alone()
+
 # Links in report emails (confirm / stop) work without signing in.
-if handle_report_links(get_db()):
+if not teaser and handle_report_links(get_db()):
     st.stop()
 
 # The owner's page for checking Otis's marks. It has its own passcode and no menu link (see check_marks.py).
-if check_marks.wanted():
+if not teaser and check_marks.wanted():
     check_marks.render_check_marks(get_db())
     st.stop()
 
-# The teaser page: the Marking Arena only, for invited children (see try_otis.py). It has its own way in, further down.
-teaser = try_otis.wanted()
+# The teaser has its own way in, further down.
 if not teaser:
     if try_otis.is_guest(profile):      # an invited child's page never opens the full app
         st.session_state.pop("student_profile", None)

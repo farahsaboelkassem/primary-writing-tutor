@@ -1,6 +1,7 @@
 """The "Try Otis" teaser: the Marking Arena on its own for invited children, and a look at what is coming.
 
-Address: the app's address with ?page=try-otis. It is not in any menu.
+It is a separate Streamlit app with its own address, made from this same repository with teaser_app.py as its main file.
+That app only ever shows the teaser, whatever is added to its address. The main app never shows it.
 
   Anyone           sees what Otis does, what is coming soon, and can ask for an email when the full app is live.
   Invited parents  type the invite code, agree, and confirm their email with a code. They are then emailed two links:
@@ -11,7 +12,9 @@ Address: the app's address with ?page=try-otis. It is not in any menu.
 Invites stay shut until the safeguarding alerts can be sent and TEASER_INVITE_CODE is in the Streamlit secrets, so add
 that code last, after a test alert has arrived. If the alert settings go missing, the children's page shuts too.
 
-Settings (Streamlit secrets, never in this public repository):
+Settings (the teaser app's own Streamlit secrets, never in the repository). It also needs the same Supabase, OpenRouter,
+SMTP_ and SAFEGUARDING_EMAIL settings as the main app:
+    APP_URL               the TEASER's address, because its emailed links are made from it
     TEASER_INVITE_CODE    8 characters or more. Several codes can be separated by commas.
     TEASER_MAX_CHILDREN   places, 30 if not set
     TEASER_DAILY_MARKS    marked pieces per child per day, 3 if not set
@@ -22,6 +25,7 @@ The tables are in teaser_setup.sql.
 """
 import hmac
 import html
+import os
 import secrets
 import threading
 import time
@@ -36,7 +40,8 @@ import safeguarding
 from check_marks import set_permission
 from stages import AGE_BANDS, normalise_band
 
-PAGE = "try-otis"
+PAGE = "try-otis"                      # marks a sign-up in progress as belonging to this page
+SWITCH = "OTIS_TEASER_ONLY"            # set by teaser_app.py before anything else runs
 PREFIX = "try-"                        # every invited child's id starts with this. The main sign-in can never match it.
 CONSENT_VERSION = "draft-1"            # change this whenever the wording in CONSENT_FACTS or the tick boxes changes
 MIN_CODE = 8
@@ -71,9 +76,9 @@ _wrong, _notified = [], []
 # ------------------------------------------------------------------
 # Small helpers
 # ------------------------------------------------------------------
-def wanted():
-    """True when the address asks for this page."""
-    return st.query_params.get("page") == PAGE
+def stand_alone():
+    """True in the teaser app, False in the main app. Nothing a visitor types can change it."""
+    return os.environ.get(SWITCH) == "1"
 
 
 def is_guest(profile):
@@ -131,7 +136,7 @@ def check_invite(typed, now=None):
 
 def _link(kind, token_for):
     """kind: "child", "parent" or "notify". The links are signed, like the ones in report emails."""
-    return f"{emailer.get_setting('APP_URL').rstrip('/')}/?page={PAGE}&{kind}={report_delivery.sign('try-' + kind, token_for)}"
+    return f"{emailer.get_setting('APP_URL').rstrip('/')}/?{kind}={report_delivery.sign('try-' + kind, token_for)}"
 
 
 def _email(to, subject, paragraphs, button=None, after=()):
