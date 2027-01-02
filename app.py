@@ -85,6 +85,7 @@ from session_store import (
 )
 from writing_book import growth_line, render_book_note, render_writing_book, save_attempt, send_to_arena
 from writing_store import save_marked, save_part
+import content_review
 import check_marks
 import try_otis
 from safeguarding import (
@@ -131,6 +132,11 @@ teaser = try_otis.stand_alone()
 
 # Links in report emails (confirm / stop) work without signing in.
 if not teaser and handle_report_links(get_db()):
+    st.stop()
+
+# The owner's page for approving new content before children see it. Same passcode, no menu link (see content_review.py).
+if content_review.wanted():
+    content_review.render_content_review(get_db())
     st.stop()
 
 # The owner's page for checking Otis's marks. It has its own passcode and no menu link (see check_marks.py).
