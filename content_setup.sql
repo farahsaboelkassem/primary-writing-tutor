@@ -7,7 +7,9 @@
 create table if not exists public.content_drafts (
   id           bigint generated always as identity primary key,
   kind         text not null check (kind in ('clue_hunter', 'shades_of_meaning', 'peel_paragraphs', 'sentence_powerup',
-                                             'sentence_linking_drills', 'question_bank')),
+                                             'sentence_linking_drills', 'question_bank', 'reading_texts', 'spelling_lessons',
+                                             'spelling_questions', 'phonograms', 'vault_items', 'story_dice_vocab',
+                                             'writing_madlibs', 'spelling_ducks', 'game_words')),
   fingerprint  text not null,                       -- what the item asks, so the same one is never proposed twice
   payload      jsonb not null,
   status       text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
@@ -15,6 +17,11 @@ create table if not exists public.content_drafts (
   decided_at   timestamptz,
   unique (kind, fingerprint)
 );
+-- For a table made before the later sections were added.
+alter table public.content_drafts drop constraint if exists content_drafts_kind_check;
+alter table public.content_drafts add constraint content_drafts_kind_check check (kind in (
+  'clue_hunter', 'shades_of_meaning', 'peel_paragraphs', 'sentence_powerup', 'sentence_linking_drills', 'question_bank', 'reading_texts',
+  'spelling_lessons', 'spelling_questions', 'phonograms', 'vault_items', 'story_dice_vocab', 'writing_madlibs', 'spelling_ducks', 'game_words'));
 create index if not exists content_drafts_status on public.content_drafts (status, id);
 
 -- 2. Detective Otis: Clue Hunter
