@@ -27,7 +27,7 @@ from reading_content import SKILL_BY_ID
 from sentence_linking_arena import _deterministic_rewrite_check
 
 PAGE = "new-content"
-PER_PAGE = 5
+APPROVED_SHOWN = 100       # the newest ones
 LEVELS = {"lower": "Younger (Grades 1-4)", "upper": "Older (Grades 3-6)"}     # Grades 3-4 see both, see stages.py
 LABELS = {**LEVELS, "both": "Everyone", "all": "Everyone", "All": "Everyone", "setting_relic": "Place or object", "scifi": "Science fiction",
           "mcq": "Pick an answer", "short": "Type an answer", "chip": "Pick a word"}
@@ -504,6 +504,34 @@ def approve(db, draft, payload=None):
     return []
 
 
+def approve_all(db, drafts, progress=None):
+    """Approve the drafts that were on the screen. Returns (how many went in, [(draft, why not)]). One bad item never stops the rest."""
+    now = {r["id"]: r for r in check_marks._rows(lambda: db.table("content_drafts").select("*").eq("status", "pending").order("id"))}
+    done, left = 0, []
+    for i, d in enumerate(drafts, 1):
+        if (now.get(d["id"]) or {}).get("payload") == d["payload"]:       # skip anything rejected or changed in another window since
+            try:
+                problems = approve(db, d)
+            except Exception as exc:
+                print(f"[otis] new content: {type(exc).__name__} {getattr(exc, 'code', '') or ''}")
+                problems = ["It didn't save. Please try again."]
+            if problems:
+                left.append((d, " ".join(problems)))
+            else:
+                done += 1
+        if progress:
+            progress(i / len(drafts))
+    return done, left
+
+
+def save_change(db, draft, payload):
+    """Keep a correction without approving it yet. Returns the problems."""
+    clean, problems = tidy(draft["kind"], payload)
+    if not problems:
+        db.table("content_drafts").update({"payload": clean}).eq("id", draft["id"]).eq("status", "pending").execute()
+    return problems
+
+
 def reject(db, draft):
     _mark(db, draft["id"], status="rejected")
 
@@ -601,7 +629,7 @@ def _card(db, d):
             with st.form(f"edit_{n}"):
                 new = _form(kind, d["payload"], n)
                 save, back = st.columns(2)
-                saved = save.form_submit_button("✅ Save and approve", type="primary", use_container_width=True)
+                saved = save.form_submit_button("💾 Save", type="primary", use_container_width=True)
                 if back.form_submit_button("Cancel", use_container_width=True):
                     st.session_state.pop("_new_edit", None)
                     st.rerun()
@@ -611,12 +639,10 @@ def _card(db, d):
                     st.error(" ".join(wrong))      # stays open, so the corrections aren't lost
                     return
                 st.session_state.pop("_new_edit", None)
-                _try(lambda: approve(db, d, new), "Approved with your changes.")
+                _try(lambda: save_change(db, d, new), "Saved. It will go in when you approve everything.")
             return
         _show(kind, d["payload"])
-        a, b, c = st.columns(3)
-        if a.button("✅ Approve", key=f"yes_{n}", type="primary", use_container_width=True, disabled=bool(problems)):
-            _try(lambda: approve(db, d), "Approved. Children will see it within about 10 minutes.")
+        b, c = st.columns(2)
         if b.button("✏️ Change", key=f"edit_btn_{n}", use_container_width=True):
             st.session_state["_new_edit"] = n
             st.rerun()
@@ -656,8 +682,30 @@ def render_content_review(db):
     kinds = [k for k in KINDS if counts[k]]
     kind = st.selectbox("Section", ["", *kinds], key=f"_new_kind_{status}",
                         format_func=lambda k: f"{KINDS[k]['label']} ({counts[k]})" if k else f"Everything ({len(rows)})")
-    for d in [r for r in rows if not kind or r["kind"] == kind][:PER_PAGE]:
-        (_card if status == "pending" else _approved_card)(db, d)
+    rows = [r for r in rows if not kind or r["kind"] == kind]
+    if status == "approved":
+        for d in rows[:APPROVED_SHOWN]:
+            _approved_card(db, d)
+        return
+    st.caption("Read through them. Change or reject any you don't like, then approve the rest with one click at the bottom.")
+    seen = st.session_state.get("_new_seen") or []       # what was on the screen when the button was clicked, never anything newer
+    for d in rows:
+        _card(db, d)
+    st.session_state["_new_seen"] = rows
+    editing = st.session_state.get("_new_edit") in [r["id"] for r in rows]
+    if editing:
+        st.caption("Save or cancel the item you're changing first.")
+    if st.button(f"✅ Approve all {len(rows)}", key="_new_all", type="primary", use_container_width=True, disabled=editing):
+        bar = st.progress(0.0, "Approving. Please keep this page open.")
+        try:
+            done, left = approve_all(db, seen, lambda part: bar.progress(part, "Approving. Please keep this page open."))
+        except Exception as exc:
+            print(f"[otis] new content: {type(exc).__name__} {getattr(exc, 'code', '') or ''}")
+            _done("That didn't save. Please try again.", error=True)
+        text = f"Approved {done}. Children will see them within about 10 minutes."
+        if left:
+            text += f" {len(left)} still need you: " + " ".join(f"{KINDS[d['kind']]['label']}: {why}" for d, why in left[:5])
+        _done(text, error=bool(left))
 
 
 # ------------------------------------------------------------------

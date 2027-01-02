@@ -238,6 +238,21 @@ def test_never_repeats_or_overwrites_what_is_already_there(kind):
     assert cr.approve(db, d) and db[kind] == [old] and d["status"] == "pending"
 
 
+def test_approve_all_takes_what_was_on_the_screen_and_nothing_else():
+    db = drafts()
+    seen = copy.deepcopy(db["content_drafts"])
+    rows = {r["kind"]: r for r in db["content_drafts"]}
+    cr.reject(db, rows["clue_hunter"])                                                                # rejected in another window
+    assert cr.save_change(db, rows["game_words"], {**rows["game_words"]["payload"], "hint": "New"}) == []   # and changed in another
+    rows["phonograms"]["payload"]["words"] = ["cat"]                                                  # one with a problem
+    next(r for r in seen if r["kind"] == "phonograms")["payload"]["words"] = ["cat"]
+    db["content_drafts"].append({"id": 99, "kind": "phonograms", "payload": {}, "status": "pending"})  # arrived after the page loaded
+    done, left = cr.approve_all(db, seen)
+    assert done == len(ITEMS) - 3 and [d["kind"] for d, _ in left] == ["phonograms"]
+    assert "clue_hunter" not in db and "game_words" not in db and "phonograms" not in db
+    assert cr.save_change(db, rows["game_words"], {"word": ""}) and rows["game_words"]["payload"]["hint"] == "New"
+
+
 def test_batch():
     batch = [{"kind": k, "payload": p} for k, p in ITEMS.items()]
     sql, problems = cr.batch_sql(batch)
