@@ -25,6 +25,7 @@ from writing_tutor import (
     CATEGORY_COLORS,
     CATEGORY_ICONS,
     CATEGORY_LABELS,
+    FICTION_GENRE_HINTS,
     RUBRICS,
     SINGLE_LINE_BLOCKS,
     SKILL_TAB_INTRO,
@@ -41,6 +42,7 @@ from writing_tutor import (
     get_step_help,
     piece_marking_prompt,
     quiz_prompt,
+    simplify_genre_tip,
     transcription_messages,
     whole_prompt_idea_prompt,
     word_count,
@@ -79,6 +81,7 @@ from landing_page import (
     HOME_UNIVERSE_CSS, NAV_ARENA, NAV_DOJO, NAV_GAMES, NAV_GRAMMAR, NAV_GYM, NAV_HOME, NAV_LANGUAGE, NAV_OPTIONS,
     NAV_PROGRESS, NAV_READING, NAV_SETTINGS, NAV_SPELLING, NAV_VAULT, apply_pending_nav, go_to, render_home,
 )
+from otis_tips import cheat_code
 from otis_mascot import otis_face, otis_uri, render_otis_mascot
 from session_store import (
     autosave_state, drop_invalid_choice, end_session, ensure_session, remember_browser, restore_state, resume_session, save_button, saved_note,
@@ -1680,7 +1683,7 @@ elif nav == NAV_DOJO:
 
     elif pick.get("gaps"):
         clear_story_dice()
-        st.button(f"{dojo_picker.icon_for(pick['subgenre'])} {dojo_picker.name_for(pick['subgenre'])}  ▾",
+        st.button(f"{dojo_picker.icon_for(pick['subgenre'])} {dojo_picker.name_for(pick['subgenre'])} ▾",
                   key="dojo_change", on_click=dojo_picker.open_picker)
         render_madlib(
             pick["subgenre"],
@@ -1704,7 +1707,7 @@ elif nav == NAV_DOJO:
         title, writing_prompt_text, user_topic = f"My {clean_subgenre}", "", ""
         with st.container(key="dojo_bar"):
             kind_col, topic_col, btn_col = st.columns([1.5, 2, 1.3], vertical_alignment="bottom")
-            kind_col.button(f"{dojo_picker.icon_for(subgenre)} {dojo_picker.name_for(subgenre)}  ▾", key="dojo_change",
+            kind_col.button(f"{dojo_picker.icon_for(subgenre)} {dojo_picker.name_for(subgenre)} ▾", key="dojo_change",
                             use_container_width=True, on_click=dojo_picker.open_picker)
             gen_prompt_btn = False
             if not is_problem:                         # story problems come with their own prompt
@@ -1807,9 +1810,12 @@ elif nav == NAV_DOJO:
         box = st.container(key="dojo_box")
         with st.container(key="dojo_tools", horizontal=True):
             spoken = dictation_button(step_slug, show_hint=False)
-            with st.popover("💡 Show me how", key=f"how_{step_slug}"):
-                st.markdown(f'<div class="wagoll-box"><b>🌟 An example</b><br>{example}</div>', unsafe_allow_html=True)
-                st.markdown(f"**How it works:** {blueprint}")
+            tips = cheat_code(subgenre, pill) or [simplify_genre_tip(hint) for hint in FICTION_GENRE_HINTS.get(subgenre, ())]
+            with st.popover("🦉 Cheat code" if tips else "💡 Show me how", key=f"how_{step_slug}"):
+                if tips:
+                    st.markdown("**🦉 Otis's cheat code**\n" + "\n".join(f"- {tip}" for tip in tips))
+                example_html = example.replace("\n", "<br>")
+                st.markdown(f'<div class="wagoll-box"><b>🌟 An example</b><br>{example_html}</div>', unsafe_allow_html=True)
             words_clicked = st.button("✨ Word ideas", key=f"btn_guide_{step_slug}")
             with st.popover("✅ My checklist", key=f"ticks_{step_slug}"):
                 render_block_checklist(subgenre, age_band, target_blocks)
@@ -1826,6 +1832,7 @@ elif nav == NAV_DOJO:
             st.session_state[text_key] = join_text(st.session_state.get(text_key, ""), spoken)
         with box:
             st.markdown(f'<div class="part-title">{html.escape(pill)}</div>', unsafe_allow_html=True)
+            st.markdown(f"🧭 {blueprint}")
             part_text = st.text_area(question.replace("**", ""), key=text_key, height=330, placeholder="Start writing here...")
 
         check_col, back_col, next_col = st.container(key="dojo_go").columns([2, 1, 1])

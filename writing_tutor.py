@@ -657,7 +657,7 @@ FICTION_GENRE_HINTS = {
     "Fables": (
         "Keep a small cast (often animals or everyday characters) with clear traits.",
         "Build a clear cause-and-effect mistake or clever choice that leads to a moral lesson.",
-        "Show the moral through events and character change rather than tacking on a random preach.",
+        "Show the moral through what happens and how the character changes. Do not just tell the reader.",
     ),
     "Myths and Legends": (
         "Include grand settings, epic quests, or cultural/natural origins.",
@@ -991,7 +991,10 @@ GENRE_FEATURES = {
             "Write a short headline that tells the main news in a few words.",
             "Answer who, what, where, when and why in your first paragraph.",
             "Put the most important news first. Add smaller details after that.",
+            "Build your main paragraphs with a point, evidence, effect and link.",
+            "Add a number fact, like how many people came or how much rain fell.",
             "Add a quote from someone who was there. Use speech marks.",
+            "End with how the event affected the community.",
             "Use 'said', 'told' or 'explained' to show who is speaking.",
             "Use time words like first, then, later and finally.",
             "Keep your sentences short and clear. No opinions and no 'I think'.",
@@ -1003,7 +1006,10 @@ GENRE_FEATURES = {
             "Use the inverted pyramid: the most important facts first, then the detail, then the background.",
             "Use the past tense for what happened. Use the present tense for what is still true or what happens next.",
             "Stay in the third person. Do not use 'I' or 'you'.",
-            "Include direct quotations from eyewitnesses or experts, with correct speech marks.",
+            "Build each main body paragraph with P.E.E.L.: point, evidence, effect, link.",
+            "Support your first point with a number fact or statistic that fits the topic.",
+            "Include direct quotations from eyewitnesses or bystanders, with correct speech marks.",
+            "Close with the effect on the community.",
             "Choose your reporting verbs carefully (stated, explained, confirmed, announced, warned).",
             "Use time connectives (meanwhile, later, afterwards). Use the passive voice when the event matters more than who did it (Prizes were awarded).",
             "Keep your sentences clear and concise, with a formal, objective tone and no opinions.",
@@ -1424,15 +1430,18 @@ BLOCK_CHECKLISTS = {
                 "I answered who, what, where, when and why.",
             ),
             "Block 5: Main Body": (
-                "I wrote clear paragraphs. Each one is about a different part of the event.",
-                "I put the biggest facts first, then the smaller details.",
-                "I included at least one quote from a person who was there, with speech marks.",
+                "Each paragraph starts with a clear point.",
+                "My first evidence is a number fact (how many, how much, how deep).",
+                "My second evidence is a quote from a person who was there, with speech marks.",
+                "I said what effect it had.",
+                "I linked each paragraph to the next part of the story.",
                 "I used 'said', 'told' or 'explained' to show who was speaking.",
                 "I used time words like 'then', 'later' and 'finally'.",
                 "I wrote in the past tense.",
             ),
             "Block 6: Conclusion": (
-                "I ended with a short paragraph about what happens next.",
+                "I said how the event affected the community.",
+                "I said what happens next.",
                 "I did not add any opinions or new facts.",
             ),
         },
@@ -1459,15 +1468,17 @@ BLOCK_CHECKLISTS = {
             "Block 5: Main Body": (
                 "I wrote short paragraphs. Each one covers one aspect of the event.",
                 "I used the inverted pyramid. I put the most important facts first, then the detail.",
-                "I told events in a clear, logical order.",
-                "Each paragraph starts with a clear topic sentence.",
-                "I included facts, explanations and at least one direct quotation with correct speech marks.",
+                "Each paragraph starts with a clear point.",
+                "My first evidence is a number fact or statistic that fits the topic.",
+                "My second evidence is a direct quotation from an eyewitness or bystander, with correct speech marks.",
+                "I explained the effect of each point.",
+                "I linked each paragraph to the next one.",
                 "I chose reporting verbs to fit each speaker (stated, explained, warned).",
                 "I used time connectives (meanwhile, later, afterwards).",
                 "I used the passive voice at least once where the event matters more than who did it.",
             ),
             "Block 6: Conclusion": (
-                "I closed with a short paragraph that sums up the key points or says what happens next.",
+                "I closed with the effect on the community.",
                 "I referred to an ongoing situation or an upcoming event.",
                 "I did not add new facts or personal opinions.",
             ),
@@ -2918,7 +2929,7 @@ GENRE_PROMPT_NOTES = {
         "that begin with command verbs, and at least one tip or warning."
     ),
     "News Report": (
-        "The topic must be a believable, real-world school or community event (a sports day, a charity sale, a tree planting, a school visit) that a reporter could cover. The task should ask for a headline, the 5 Ws in the first paragraph, a quote from a person who was there, and past tense."
+        "The topic must be a believable, real-world school or community event (a sports day, a charity sale, a tree planting, a school visit) that a reporter could cover. The task should ask for a headline, the 5 Ws in the first paragraph, main body paragraphs with a number fact and a quote from a person who was there, the effect on the community, and past tense."
     ),
     "Personal Recount": (
         "The topic must be a real experience a child might have had (a trip, a party, a match, a family visit). The task should ask for events in order, in the first person and past tense, with feelings and a reflection at the end."
@@ -3278,16 +3289,16 @@ BLUEPRINT_SCHEMAS_AND_WAGOLL = {
         "upper": "Over 150 volunteers braved chilly winds on Saturday to restore native wildlife habitats.\nBy Tariq Hassan, Education Correspondent",
     },
     "Block 4: Lead Paragraph": {
-        "blueprint": "Pack the facts fast with **5W** (**W**ho, **W**hat, **W**hen, **W**here, and **W**hy in 2 crisp sentences).",
-        "question": "Who was involved, what happened, and when and where did it take place?",
+        "blueprint": "Answer the **5Ws** (**W**ho, **W**hat, **W**here, **W**hen and **W**hy) in one or two crisp sentences.",
+        "question": "Who was involved, what happened, where and when was it, and why did it happen?",
         "lower": "Yesterday morning, Year 5 pupils planted 200 young oak trees at Greenview Park to help local birds and insects.",
         "upper": "More than 150 students and local residents gathered at Greenview Park on Saturday morning to plant 200 native saplings in an effort to combat urban heat and restore wildlife habitats.",
     },
     "Block 5: Main Body": {
-        "blueprint": "Develop the report with **F.Q.T.** (**F**acts in sequence, eyewitness **Q**uotes, and **T**ime connectives).",
-        "question": "What happened step by step, and what did an eyewitness say about it?",
-        "lower": 'First, park rangers showed everyone how to dig deep holes. "I am so proud of our hardworking pupils," said Mrs. Patel.',
-        "upper": 'Following a safety briefing from forestry rangers, teams worked in relays to secure each sapling with protective guards. "Seeing young people take ownership of their environment is truly inspiring," remarked Head Ranger Kareem.',
+        "blueprint": "Build each paragraph with **P.E.E.L.** (**P**oint, **E**vidence, **E**ffect, **L**ink).",
+        "question": "What is your point, what evidence proves it, what effect did it have, and how does it link to the next part?",
+        "lower": 'The pupils worked very hard. They planted 200 trees in just three hours. As a result, the empty field now looks like a small forest. Soon, people came to see it.\n\nNeighbours loved the new trees. "I have never seen the park look so green," said Mr. Hassan, who was walking his dog. Because of this, more families want to help. They will get their chance next month.',
+        "upper": 'The scale of the planting surprised even the organisers. In just three hours, volunteers planted 200 saplings across two hectares of bare ground. As a result, the park now has its first new woodland in 30 years. The change did not go unnoticed by those nearby.\n\nLocal residents were quick to praise the effort. "I have walked here every day for years and never seen so many people working together," said bystander Kareem Hassan. His words encouraged dozens of passers-by to sign up on the spot, and organisers are already planning the next event.',
     },
     "Block 2: Introduction": {
         "blueprint": "Frame your topic with **O.V.E.R.** (**O**pening hook, **V**iewpoint or background, and **E**ssential **R**oadmap).",
@@ -3677,11 +3688,17 @@ GENRE_STEP_OVERRIDES = {
             "lower": "By Tariq Hassan, Junior Reporter",
             "upper": "By Tariq Hassan, Education Correspondent",
         },
+        "Byline & Lead Paragraph": {        # the Dojo joins these two parts
+            "blueprint": "Write **By** and your name. Then answer the **5Ws** (**W**ho, **W**hat, **W**here, **W**hen and **W**hy) in one or two crisp sentences.",
+            "question": "Who was involved, what happened, where and when was it, and why did it happen?",
+            "lower": "By Tariq Hassan, Junior Reporter\n\nYesterday morning, Year 5 pupils planted 200 young oak trees at Greenview Park to help local birds and insects.",
+            "upper": "By Tariq Hassan, Education Correspondent\n\nMore than 150 students and local residents gathered at Greenview Park on Saturday morning to plant 200 native saplings in an effort to combat urban heat and restore wildlife habitats.",
+        },
         "Block 6: Conclusion": {
-            "blueprint": "End with **N.Q.** (what happens **N**ext and a closing **Q**uote).",
-            "question": "What will happen next, and what can someone involved say to close the story?",
-            "lower": "The pupils will plant 100 more trees next month. “We cannot wait to come back,” said Mrs. Patel.",
-            "upper": "The school plans to return in spring to plant a further 100 saplings. “Every tree we plant is a promise to the future,” added Mrs. Patel.",
+            "blueprint": "End with **E.N.** (the **E**ffect on the community, and what happens **N**ext).",
+            "question": "How has this changed things for the community, and what will happen next?",
+            "lower": "Now families have a greener, shadier park to enjoy together. The pupils will plant 100 more trees next month.",
+            "upper": "The project has given the neighbourhood cleaner air, more shade and a new sense of pride. The school plans to return in spring to plant a further 100 saplings.",
         },
     },
     "Friendly Letter": {

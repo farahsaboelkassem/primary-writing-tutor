@@ -31,7 +31,7 @@ GUIDE = {
                "Start in the Writing Dojo to build a story step by step, or go to the Marking Arena with something you already wrote!",
                [("🥋 Start in the Writing Dojo", NAV_DOJO), ("🏟️ Get my writing marked", NAV_ARENA), ("🎮 Play a game", NAV_GAMES)]),
     NAV_DOJO: ("bounce", "One part at a time!",
-               "Just write one part at a time. If you get stuck, tap Word ideas under the box, and let me check each part before you move on.",
+               "Just write one part at a time. If you get stuck, tap Cheat code or Word ideas under the box, and let me check each part before you move on.",
                [("🏟️ Get my writing marked", NAV_ARENA), ("📚 Find better words", NAV_VAULT), ("✏️ Check a grammar rule", NAV_GRAMMAR)]),
     NAV_ARENA: ("bounce", "Aim for a longer piece!",
                 "Reach the word goal shown in the writing box so I can see all of your skills. Read your work out loud once before you send it.",

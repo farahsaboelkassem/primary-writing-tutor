@@ -119,3 +119,41 @@ def test_cambridge_names_are_kept(kid):
     assert [t.label for t in at.tabs][:2] == ["📖 Fiction", "📰 Non-Fiction"]
     assert dojo_picker.name_for("Non-chronological Report") == "Non-chronological Report"
     assert app(kid, NAV_ARENA).radio(key="arena_genre").options == ["📖 Fiction", "📰 Non-Fiction"]
+
+
+def test_news_report_steps_and_cheat_code(kid):
+    import writing_tutor as wt
+    from otis_tips import cheat_code
+    for band in ("Grades 3-4", "Grades 5-6"):
+        band = next(b for b in wt.AGE_BANDS if b.startswith(band))
+        lead, body, end = (wt.get_step_help("News Report", f"Block {n}", band)[0]
+                           for n in ("4: Lead Paragraph", "5: Main Body", "6: Conclusion"))
+        assert "5Ws" in lead and "P.E.E.L." in body and "**E**ffect" in body and "community" in end
+        ticks = " ".join(wt.get_checklist("News Report", wt.age_key_for_band(band), "Block 5: Main Body"))
+        assert "number fact" in ticks and "quot" in ticks and "effect" in ticks
+    tips = " ".join(cheat_code("News Report", "Main Body"))
+    assert "number fact" in tips and "eyewitness or bystander" in tips
+    assert "community" in cheat_code("News Report", "Conclusion")[0]
+    at = app(kid, NAV_DOJO, dojo_pick={"genre": "Non-Fiction", "subgenre": "News Report", "gaps": False})
+    press(at, "Lead Paragraph")
+    assert "5Ws" in shown(at) and "Tick off the 5Ws" in shown(at)
+    press(at, "Main Body")
+    assert "**P**oint, **E**vidence, **E**ffect, **L**ink" in shown(at) and "eyewitness or bystander" in shown(at)
+
+
+def test_every_part_has_its_own_steps(kid):
+    import dojo_picker
+    at = app(kid, NAV_DOJO)
+    for genre, sub in dojo_picker._all_kinds():
+        at.session_state["dojo_pick"] = {"genre": genre, "subgenre": sub, "gaps": False}
+        at.run()
+        for key in [b.key for b in at.button if str(b.key).startswith("part_")]:
+            at.button(key=key).click().run()
+            assert "**P.E.E.**" not in shown(at), (sub, key)        # the filler used when a part has no steps
+
+
+def test_cheat_codes_match_their_text_type():
+    from otis_tips import CHEAT_CODES, cheat_code
+    for kind, code in (("News Report", "News"), ("Non-chronological Report", "Report"), ("Explanatory", "Explanatory"),
+                       ("Autobiography", "Autobiography"), ("Persuasive Writing::Letter", "Persuasive"), ("Opinion Piece", "Opinion")):
+        assert cheat_code(kind, "Title") == CHEAT_CODES[code]
