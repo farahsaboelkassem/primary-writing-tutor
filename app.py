@@ -436,6 +436,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, [role="radio"
   .st-key-banner .st-key-banner_home button { width: 44px !important; padding: 0 .65rem !important; letter-spacing: 1em; overflow: hidden; justify-content: flex-start; white-space: nowrap; }
   .hero-banner h1 { padding-right: 3.2rem !important; font-size: 1.35rem !important; }
   .st-key-dojo_parts { flex-wrap: nowrap !important; overflow-x: auto; padding-bottom: .3rem; } .st-key-dojo_parts > * { flex: none !important; }
+  .st-key-dojo_change button, .st-key-dojo_change button * { white-space: normal !important; overflow: visible !important; }
   .st-key-dojo_bar [data-testid="stColumn"], .st-key-dojo_go [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 calc(50% - .5rem) !important; }
   .st-key-dojo_bar [data-testid="stColumn"]:nth-child(2) { order: 3; flex-basis: 100% !important; }
   .st-key-dojo_go [data-testid="stColumn"]:first-child { flex-basis: 100% !important; }
@@ -1923,7 +1924,7 @@ elif nav == NAV_ARENA:
         drop_invalid_choice("arena_genre", ["Fiction", "Non-Fiction"])
         arena_genre = st.radio(
             "What did you write?", ["Fiction", "Non-Fiction"], horizontal=True, key="arena_genre",
-            format_func=lambda g: "📖 A story" if g == "Fiction" else "📰 Facts or opinions",
+            format_func=lambda g: "📖 Fiction" if g == "Fiction" else "📰 Non-Fiction",
         )
     arena_prompt = title_col.text_input(
         "Title (if you have one)", key="arena_prompt", max_chars=120, placeholder="e.g., The Lost Dragon",
